@@ -114,6 +114,11 @@ final readonly class StripeSdk implements PaymentGatewayInterface
         });
     }
 
+    public function getWebhookSignatureHeader(): string
+    {
+        return 'Stripe-Signature';
+    }
+
     public function parseWebhook(string $payload, string $signature): WebhookEventDTO
     {
         // The library reads a missing array key on a header part without "=", which would be a 500, not a refusal.

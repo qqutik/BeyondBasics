@@ -76,6 +76,11 @@ final class FakePaymentGateway implements PaymentGatewayInterface
         return new RefundResponseDTO('re_'.$requestDTO->refundUuid, RefundStatusEnum::SUCCEEDED, 200);
     }
 
+    public function getWebhookSignatureHeader(): string
+    {
+        return 'Fake-Signature';
+    }
+
     public function parseWebhook(string $payload, string $signature): WebhookEventDTO
     {
         throw new InvalidWebhookException('Test webhooks against the real SDK with a generated signature.');

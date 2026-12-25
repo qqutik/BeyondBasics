@@ -43,6 +43,11 @@ interface PaymentGatewayInterface
     public function createRefund(RefundRequestDTO $requestDTO): RefundResponseDTO;
 
     /**
+     * Name of the HTTP header that carries the webhook signature.
+     */
+    public function getWebhookSignatureHeader(): string;
+
+    /**
      * @param  string  $payload  raw request body: the signature is calculated from the exact bytes
      *
      * @throws InvalidWebhookException
