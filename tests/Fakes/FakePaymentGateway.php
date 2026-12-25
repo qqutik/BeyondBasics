@@ -86,6 +86,11 @@ final class FakePaymentGateway implements PaymentGatewayInterface
         throw new InvalidWebhookException('Test webhooks against the real SDK with a generated signature.');
     }
 
+    public function findWebhookCheckout(string $type, array $payload): ?CheckoutSessionResponseDTO
+    {
+        throw new PaymentProviderException('Test webhooks against the real SDK.');
+    }
+
     private function failIfDown(): void
     {
         if ($this->failure !== null) {
@@ -102,6 +107,10 @@ final class FakePaymentGateway implements PaymentGatewayInterface
             status: $status,
             url: $status === CheckoutSessionStatusEnum::OPEN ? "https://pay.test/{$id}" : null,
             httpStatus: 200,
+            isPaid: $status === CheckoutSessionStatusEnum::COMPLETE,
+            total: null,
+            paymentId: null,
+            orderUuid: null,
         );
     }
 }

@@ -41,6 +41,25 @@ function stripeSdk(?FakeStripeHttpClient $httpClient = null): PaymentGatewayInte
     return app(PaymentGatewayFactory::class)->make(PaymentProviderEnum::STRIPE);
 }
 
+/**
+ * Stripe always sends every field, the unused ones as null.
+ *
+ * @param  array<string, mixed>  $session
+ * @return array<string, mixed>
+ */
+function stripeSession(array $session): array
+{
+    return [
+        'url' => null,
+        'payment_status' => 'unpaid',
+        'amount_total' => 1999,
+        'currency' => 'eur',
+        'payment_intent' => null,
+        'client_reference_id' => null,
+        ...$session,
+    ];
+}
+
 function checkoutSessionRequest(): CheckoutSessionRequestDTO
 {
     return new CheckoutSessionRequestDTO(
@@ -57,7 +76,7 @@ function checkoutSessionRequest(): CheckoutSessionRequestDTO
 
 it('creates a card-only session with the order uuid as the idempotency key', function () {
     $httpClient = new FakeStripeHttpClient(
-        ['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'open', 'url' => 'https://checkout.stripe.com/c/1'],
+        stripeSession(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'open', 'url' => 'https://checkout.stripe.com/c/1']),
     );
 
     $responseDTO = stripeSdk($httpClient)->createCheckout(checkoutSessionRequest());
@@ -85,7 +104,7 @@ it('creates a card-only session with the order uuid as the idempotency key', fun
 });
 
 it('reads a session', function () {
-    $httpClient = new FakeStripeHttpClient(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'complete', 'url' => null]);
+    $httpClient = new FakeStripeHttpClient(stripeSession(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'complete', 'url' => null]));
 
     $responseDTO = stripeSdk($httpClient)->getCheckout('cs_1');
 
@@ -96,7 +115,7 @@ it('reads a session', function () {
 });
 
 it('expires a session', function () {
-    $httpClient = new FakeStripeHttpClient(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'expired', 'url' => null]);
+    $httpClient = new FakeStripeHttpClient(stripeSession(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'expired', 'url' => null]));
 
     expect(stripeSdk($httpClient)->expireCheckout('cs_1')->status)->toBe(CheckoutSessionStatusEnum::EXPIRED)
         ->and($httpClient->method)->toBe('post')
@@ -168,7 +187,7 @@ it('fails as a provider error when the key is not configured', function () {
 });
 
 it('refuses a session status it does not know', function () {
-    $exception = stripeFailure(new FakeStripeHttpClient(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'paused']));
+    $exception = stripeFailure(new FakeStripeHttpClient(stripeSession(['id' => 'cs_1', 'object' => 'checkout.session', 'status' => 'paused'])));
 
     expect($exception->getMessage())->toContain('unknown checkout session status');
 });

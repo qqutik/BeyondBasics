@@ -6,6 +6,7 @@ namespace App\Modules\Billing\Repositories;
 
 use App\Modules\Billing\DTO\Order\OrderFilterDTO;
 use App\Modules\Billing\Enums\OrderStatusEnum;
+use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Filters\Order\OrderFilters;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
@@ -69,6 +70,29 @@ final readonly class OrderRepository
     }
 
     /**
+     * The order of a payment session, locked until the end of the transaction. Call it inside one.
+     *
+     * The uuid is for an order whose session id is not saved yet. One query on purpose: if the id is being saved
+     * right now, Postgres waits for the lock and checks the row again, and it still matches by the session id.
+     */
+    public function findOneByCheckoutForUpdate(
+        PaymentProviderEnum $providerEnum,
+        string $checkoutId,
+        ?string $orderUuid,
+    ): ?Order {
+        return Order::query()
+            ->where('provider', $providerEnum)
+            ->where(static fn (Builder $query) => $query
+                ->where('checkout_id', $checkoutId)
+                ->when($orderUuid !== null, static fn (Builder $query) => $query
+                    ->orWhere(static fn (Builder $query) => $query
+                        ->whereNull('checkout_id')
+                        ->where('uuid', $orderUuid))))
+            ->lockForUpdate()
+            ->first();
+    }
+
+    /**
      * Did the user pay for an order with this coupon? A refund does not give the coupon back.
      * Pending orders do not count here: a new checkout cancels them and frees their coupon.
      */
@@ -111,6 +135,13 @@ final readonly class OrderRepository
     public function updateCheckoutId(Order $order, string $checkoutId): void
     {
         $order->checkout_id = $checkoutId;
+        $order->save();
+    }
+
+    public function updatePayment(Order $order, string $checkoutId, ?string $paymentId): void
+    {
+        $order->checkout_id = $checkoutId;
+        $order->payment_id = $paymentId;
         $order->save();
     }
 

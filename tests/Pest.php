@@ -24,9 +24,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
+use function Pest\Laravel\call;
 use function Pest\Laravel\postJson;
 
 use PHPOpenSourceSaver\JWTAuth\JWTGuard;
+use Stripe\WebhookSignature;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Fakes\FakePaymentGateway;
 use Tests\TestCase;
@@ -225,6 +227,48 @@ function fakePaymentGateway(): FakePaymentGateway
     app()->instance(StripeSdk::class, $gateway);
 
     return $gateway;
+}
+
+const TEST_WEBHOOK_SECRET = 'whsec_not_a_real_secret';
+
+/**
+ * Posts the exact bytes to the webhook endpoint, signed like Stripe does unless a signature is given.
+ *
+ * @return TestResponse<Response>
+ */
+function postWebhook(string $body, ?string $signature = null, string $provider = 'stripe'): TestResponse
+{
+    config(['services.stripe.webhook_secret' => TEST_WEBHOOK_SECRET]);
+    // A singleton: it may have been created before the secret was set.
+    app()->forgetInstance(StripeSdk::class);
+
+    return call('POST', "/api/webhooks/{$provider}", server: [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $signature ?? WebhookSignature::generateSignatureHeader($body, TEST_WEBHOOK_SECRET),
+    ], content: $body);
+}
+
+/**
+ * A Stripe event about the order's checkout session: paid in full unless $session says otherwise.
+ *
+ * @param  array<string, mixed>  $session
+ * @return array<string, mixed>
+ */
+function stripeCheckoutEvent(Order $order, string $type = 'checkout.session.completed', array $session = [], string $id = 'evt_1'): array
+{
+    $isCompleted = $type === 'checkout.session.completed';
+
+    return ['id' => $id, 'object' => 'event', 'type' => $type, 'data' => ['object' => array_merge([
+        'id' => $order->checkout_id ?? 'cs_'.$order->uuid,
+        'object' => 'checkout.session',
+        'client_reference_id' => $order->uuid,
+        'status' => $isCompleted ? 'complete' : 'expired',
+        'url' => null,
+        'payment_status' => $isCompleted ? 'paid' : 'unpaid',
+        'payment_intent' => $isCompleted ? 'pi_1' : null,
+        'amount_total' => $order->total,
+        'currency' => strtolower($order->currency->value),
+    ], $session)]];
 }
 
 /**

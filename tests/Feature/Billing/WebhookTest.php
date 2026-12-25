@@ -10,21 +10,12 @@ use App\Modules\Billing\Sdk\DTO\WebhookEventDTO;
 use App\Modules\Billing\Services\WebhookService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Testing\TestResponse;
 
 use function Pest\Laravel\assertDatabaseCount;
-use function Pest\Laravel\call;
 use function Pest\Laravel\freezeSecond;
 use function Pest\Laravel\travel;
 
 use Stripe\WebhookSignature;
-use Symfony\Component\HttpFoundation\Response;
-
-const WEBHOOK_SECRET = 'whsec_not_a_real_secret';
-
-beforeEach(function () {
-    config(['services.stripe.webhook_secret' => WEBHOOK_SECRET]);
-});
 
 function webhookBody(string $type = 'checkout.session.completed'): string
 {
@@ -32,20 +23,7 @@ function webhookBody(string $type = 'checkout.session.completed'): string
     return '{ "id": "evt_1", "object": "event", "type": "'.$type.'", "data": {"object": {"id": "cs_1"}} }';
 }
 
-/**
- * Posts the exact bytes, like the provider does.
- *
- * @return TestResponse<Response>
- */
-function postWebhook(string $body, ?string $signature = null, string $provider = 'stripe'): TestResponse
-{
-    return call('POST', "/api/webhooks/{$provider}", server: [
-        'CONTENT_TYPE' => 'application/json',
-        'HTTP_STRIPE_SIGNATURE' => $signature ?? WebhookSignature::generateSignatureHeader($body, WEBHOOK_SECRET),
-    ], content: $body);
-}
-
-function storedWebhookEvent(string $type = 'checkout.session.completed'): WebhookEvent
+function storedWebhookEvent(string $type = 'something.new'): WebhookEvent
 {
     return app(WebhookEventRepository::class)->storeOnce(
         PaymentProviderEnum::STRIPE,
@@ -80,7 +58,7 @@ it('returns 400 and stores nothing when the signature is not valid', function (C
     Queue::assertNotPushed(ProcessWebhookJob::class);
 })->with([
     'other secret' => [fn (string $body): string => WebhookSignature::generateSignatureHeader($body, 'whsec_other')],
-    'expired' => [fn (string $body): string => WebhookSignature::generateSignatureHeader($body, WEBHOOK_SECRET, time() - 3600)],
+    'expired' => [fn (string $body): string => WebhookSignature::generateSignatureHeader($body, TEST_WEBHOOK_SECRET, time() - 3600)],
     'no signature' => [fn (): string => ''],
 ]);
 
@@ -120,7 +98,7 @@ it('keeps events of different providers with the same id apart', function () {
 
 it('marks an event of an unknown type as processed', function () {
     freezeSecond();
-    $webhookEvent = storedWebhookEvent('something.new');
+    $webhookEvent = storedWebhookEvent();
 
     ProcessWebhookJob::dispatchSync($webhookEvent->id);
 

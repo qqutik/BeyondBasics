@@ -53,4 +53,14 @@ interface PaymentGatewayInterface
      * @throws InvalidWebhookException
      */
     public function parseWebhook(string $payload, string $signature): WebhookEventDTO;
+
+    /**
+     * The checkout session a stored webhook event is about.
+     *
+     * @param  array<array-key, mixed>  $payload  WebhookEventDTO::$payload
+     * @return CheckoutSessionResponseDTO|null null when an event of this type does not finish a session
+     *
+     * @throws PaymentProviderException the event cannot be read
+     */
+    public function findWebhookCheckout(string $type, array $payload): ?CheckoutSessionResponseDTO;
 }

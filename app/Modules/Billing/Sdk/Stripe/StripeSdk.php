@@ -15,13 +15,18 @@ use App\Modules\Billing\Sdk\DTO\RefundRequestDTO;
 use App\Modules\Billing\Sdk\DTO\RefundResponseDTO;
 use App\Modules\Billing\Sdk\DTO\WebhookEventDTO;
 use App\Modules\Billing\Sdk\PaymentGatewayInterface;
+use App\Shared\Enums\CurrencyEnum;
+use App\Shared\ValueObjects\Money;
 use Closure;
+use Illuminate\Support\Str;
 use SensitiveParameter;
 use Stripe\Checkout\Session;
+use Stripe\Event;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\AuthenticationException;
 use Stripe\Exception\ExceptionInterface;
 use Stripe\HttpClient\CurlClient;
+use Stripe\PaymentIntent;
 use Stripe\Refund;
 use Stripe\StripeClient;
 use Stripe\Webhook;
@@ -135,14 +140,42 @@ final readonly class StripeSdk implements PaymentGatewayInterface
         return new WebhookEventDTO(id: $event->id, type: $event->type, payload: $event->toArray());
     }
 
+    public function findWebhookCheckout(string $type, array $payload): ?CheckoutSessionResponseDTO
+    {
+        // payment_intent.payment_failed is not here on purpose: the buyer can try another card in the same session.
+        if (! in_array($type, [Event::CHECKOUT_SESSION_COMPLETED, Event::CHECKOUT_SESSION_EXPIRED], true)) {
+            return null;
+        }
+
+        $session = Event::constructFrom($payload)->data->object ?? null;
+
+        if (! $session instanceof Session) {
+            throw new PaymentProviderException("The Stripe event {$type} has no checkout session.");
+        }
+
+        return $this->toCheckoutDTO($session);
+    }
+
     private function toCheckoutDTO(Session $session): CheckoutSessionResponseDTO
     {
+        // Stripe writes currencies in lower case.
+        $currencyEnum = CurrencyEnum::tryFrom(strtoupper((string) $session->currency));
+        $payment = $session->payment_intent;
+        $orderUuid = $session->client_reference_id;
+
         return new CheckoutSessionResponseDTO(
             id: $session->id,
             status: CheckoutSessionStatusEnum::tryFrom((string) $session->status)
                 ?? throw new PaymentProviderException('Stripe returned an unknown checkout session status.'),
             url: $session->url,
             httpStatus: $session->getLastResponse()?->code,
+            isPaid: $session->payment_status === Session::PAYMENT_STATUS_PAID,
+            total: $currencyEnum === null || $session->amount_total === null
+                ? null
+                : Money::of($session->amount_total, $currencyEnum),
+            paymentId: $payment instanceof PaymentIntent ? $payment->id : $payment,
+            // Anything else was not set by us, and Postgres would refuse to compare it with a uuid column.
+            orderUuid: Str::isUuid($orderUuid) ? $orderUuid : null,
         );
     }
 
