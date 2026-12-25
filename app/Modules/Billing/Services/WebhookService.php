@@ -9,6 +9,7 @@ use App\Modules\Billing\Exceptions\InvalidWebhookException;
 use App\Modules\Billing\Jobs\ProcessWebhookJob;
 use App\Modules\Billing\Repositories\WebhookEventRepository;
 use App\Modules\Billing\Sdk\PaymentGatewayFactory;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -42,6 +43,26 @@ final readonly class WebhookService
         if (! $webhookEvent->isProcessed()) {
             ProcessWebhookJob::dispatch($webhookEvent->id);
         }
+    }
+
+    /**
+     * Queues again the events whose job was lost or has used up its attempts.
+     *
+     * @return int how many events were queued
+     */
+    public function requeueStuck(): int
+    {
+        $queuedBefore = now()->subMinutes(Config::integer('billing.reconciliation.webhook_stuck_minutes'));
+        $queued = 0;
+
+        foreach ($this->repository->findStuck($queuedBefore) as $webhookEvent) {
+            // Marked first: while no worker is running, every run would add one more job for the same event.
+            $this->repository->markAsQueued($webhookEvent);
+            ProcessWebhookJob::dispatch($webhookEvent->id);
+            $queued++;
+        }
+
+        return $queued;
     }
 
     /**

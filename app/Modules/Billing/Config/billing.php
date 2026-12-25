@@ -31,4 +31,12 @@ return [
         'success_path' => '/orders/{uuid}?checkout=success',
         'cancel_path' => '/orders/{uuid}?checkout=canceled',
     ],
+
+    // billing:reconcile, the safety net for lost webhooks.
+    'reconciliation' => [
+        // How long after checkout.ttl_minutes the webhook may still come on its own.
+        'order_grace_minutes' => 15,
+        // Must be longer than all attempts of ProcessWebhookJob with their pauses (about 22 minutes).
+        'webhook_stuck_minutes' => 30,
+    ],
 ];

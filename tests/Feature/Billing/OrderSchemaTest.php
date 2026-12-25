@@ -179,3 +179,13 @@ it('keeps the billing tables reversible', function () {
         ->and(Schema::hasTable('payment_provider_logs'))->toBeTrue()
         ->and(Schema::hasTable('webhook_events'))->toBeTrue();
 });
+
+it('can drop the index of unprocessed webhook events and create it again', function () {
+    $path = 'app/Modules/Billing/Database/Migrations/2026_12_25_170000_add_unprocessed_index_to_webhook_events_table.php';
+
+    Artisan::call('migrate:rollback', ['--path' => $path]);
+    expect(Schema::hasIndex('webhook_events', 'webhook_events_unprocessed'))->toBeFalse();
+
+    Artisan::call('migrate', ['--path' => $path]);
+    expect(Schema::hasIndex('webhook_events', 'webhook_events_unprocessed'))->toBeTrue();
+});

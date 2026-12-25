@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Billing\Console;
+
+use App\Modules\Billing\Services\PaymentReconciliationService;
+use App\Modules\Billing\Services\WebhookService;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+
+/**
+ * The safety net for webhooks that were lost or could not be applied. Safe to run at any time.
+ */
+#[Signature('billing:reconcile')]
+#[Description('Finish what lost payment webhooks should have done')]
+final class ReconcilePaymentsCommand extends Command
+{
+    public function handle(WebhookService $webhookService, PaymentReconciliationService $reconciliationService): int
+    {
+        $this->info("Webhook events queued again: {$webhookService->requeueStuck()}");
+        $this->info("Unfinished orders checked: {$reconciliationService->syncStaleOrders()}");
+
+        return self::SUCCESS;
+    }
+}

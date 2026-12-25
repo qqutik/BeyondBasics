@@ -14,6 +14,7 @@ use App\Modules\Billing\Sdk\DTO\RefundRequestDTO;
 use App\Modules\Billing\Sdk\DTO\RefundResponseDTO;
 use App\Modules\Billing\Sdk\DTO\WebhookEventDTO;
 use App\Modules\Billing\Sdk\PaymentGatewayInterface;
+use App\Shared\ValueObjects\Money;
 use Closure;
 
 /**
@@ -27,11 +28,17 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     /** @var array<string, CheckoutSessionStatusEnum> by session id */
     public array $sessions = [];
 
+    /** @var array<string, Money> what the buyer paid, by session id */
+    public array $payments = [];
+
     /** The provider is down: every call fails with this. */
     public ?PaymentProviderException $failure = null;
 
     /** @var (Closure(CheckoutSessionRequestDTO): void)|null Runs while the provider "creates" the session. */
     public ?Closure $whileCreating = null;
+
+    /** @var (Closure(string): mixed)|null Runs while the provider "reads" the session, gets its id. */
+    public ?Closure $whileReading = null;
 
     public function createCheckout(CheckoutSessionRequestDTO $requestDTO): CheckoutSessionResponseDTO
     {
@@ -51,8 +58,13 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     public function getCheckout(string $checkoutId): CheckoutSessionResponseDTO
     {
         $this->failIfDown();
+        $responseDTO = $this->respond($checkoutId);
 
-        return $this->respond($checkoutId);
+        if ($this->whileReading !== null) {
+            ($this->whileReading)($checkoutId);
+        }
+
+        return $responseDTO;
     }
 
     public function expireCheckout(string $checkoutId): CheckoutSessionResponseDTO
@@ -91,6 +103,15 @@ final class FakePaymentGateway implements PaymentGatewayInterface
         throw new PaymentProviderException('Test webhooks against the real SDK.');
     }
 
+    /**
+     * The buyer pays on the provider's page. No webhook is sent.
+     */
+    public function pay(string $checkoutId, Money $total): void
+    {
+        $this->sessions[$checkoutId] = CheckoutSessionStatusEnum::COMPLETE;
+        $this->payments[$checkoutId] = $total;
+    }
+
     private function failIfDown(): void
     {
         if ($this->failure !== null) {
@@ -108,8 +129,8 @@ final class FakePaymentGateway implements PaymentGatewayInterface
             url: $status === CheckoutSessionStatusEnum::OPEN ? "https://pay.test/{$id}" : null,
             httpStatus: 200,
             isPaid: $status === CheckoutSessionStatusEnum::COMPLETE,
-            total: null,
-            paymentId: null,
+            total: $this->payments[$id] ?? null,
+            paymentId: isset($this->payments[$id]) ? "pi_{$id}" : null,
             orderUuid: null,
         );
     }

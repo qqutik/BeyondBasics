@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Providers;
 
+use App\Modules\Billing\Console\ReconcilePaymentsCommand;
 use App\Modules\Billing\Sdk\Stripe\StripeSdk;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
@@ -39,5 +41,15 @@ final class BillingServiceProvider extends ServiceProvider
             ->group(__DIR__.'/../Routes/api.php');
 
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([ReconcilePaymentsCommand::class]);
+        }
+
+        // The lock expires after 30 minutes, not after a day: a killed run must not stop the next ones for long.
+        // Two runs at once are harmless, they only ask the provider twice.
+        $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
+            $schedule->command(ReconcilePaymentsCommand::class)->everyFiveMinutes()->withoutOverlapping(30);
+        });
     }
 }

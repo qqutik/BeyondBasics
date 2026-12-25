@@ -10,9 +10,11 @@ use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Filters\Order\OrderFilters;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\LazyCollection;
 
 final readonly class OrderRepository
 {
@@ -59,6 +61,23 @@ final readonly class OrderRepository
     public function findOnePending(int $userId): ?Order
     {
         return Order::query()->byUserId($userId)->where('status', OrderStatusEnum::PENDING)->first();
+    }
+
+    /**
+     * Pending orders created before the given time, read in chunks.
+     *
+     * An order with a payment_id was paid with a wrong amount: its money has been received,
+     * so it must not be expired like an unpaid one. A person has to look at it.
+     *
+     * @return LazyCollection<int, Order>
+     */
+    public function findStalePending(CarbonInterface $createdBefore): LazyCollection
+    {
+        return Order::query()
+            ->where('status', OrderStatusEnum::PENDING)
+            ->where('created_at', '<', $createdBefore)
+            ->whereNull('payment_id')
+            ->lazyById(100);
     }
 
     /**

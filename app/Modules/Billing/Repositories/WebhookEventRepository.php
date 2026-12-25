@@ -7,6 +7,8 @@ namespace App\Modules\Billing\Repositories;
 use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Models\WebhookEvent;
 use App\Modules\Billing\Sdk\DTO\WebhookEventDTO;
+use Carbon\CarbonInterface;
+use Illuminate\Support\LazyCollection;
 
 final readonly class WebhookEventRepository
 {
@@ -37,6 +39,28 @@ final readonly class WebhookEventRepository
     public function findOneByIdForUpdate(int $webhookEventId): WebhookEvent
     {
         return WebhookEvent::query()->lockForUpdate()->findOrFail($webhookEventId);
+    }
+
+    /**
+     * Events that are not processed and have not been queued since the given time, read in chunks.
+     *
+     * @return LazyCollection<int, WebhookEvent>
+     */
+    public function findStuck(CarbonInterface $queuedBefore): LazyCollection
+    {
+        return WebhookEvent::query()
+            ->select(['id', 'updated_at'])
+            ->whereNull('processed_at')
+            ->where('updated_at', '<', $queuedBefore)
+            ->lazyById(100);
+    }
+
+    /**
+     * Until an event is processed, updated_at is the time it was queued last.
+     */
+    public function markAsQueued(WebhookEvent $webhookEvent): void
+    {
+        $webhookEvent->touch();
     }
 
     public function markAsProcessed(WebhookEvent $webhookEvent): void
