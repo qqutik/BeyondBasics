@@ -123,15 +123,20 @@ it('expires a session', function () {
 });
 
 it('creates a refund and translates its status', function (string $stripeStatus, RefundStatusEnum $expected) {
-    $httpClient = new FakeStripeHttpClient(['id' => 're_1', 'object' => 'refund', 'status' => $stripeStatus]);
+    $uuid = '01a2acd9-6a64-7ab0-9d37-7a6bb362b0fc';
+    $httpClient = new FakeStripeHttpClient([
+        'id' => 're_1', 'object' => 'refund', 'status' => $stripeStatus, 'metadata' => ['refund_uuid' => $uuid],
+    ]);
 
     $responseDTO = stripeSdk($httpClient)
-        ->createRefund(new RefundRequestDTO('refund-uuid', 'pi_1', Money::of(500, CurrencyEnum::USD)));
+        ->createRefund(new RefundRequestDTO($uuid, 'pi_1', Money::of(500, CurrencyEnum::USD)));
 
     expect($responseDTO->id)->toBe('re_1')
         ->and($responseDTO->status)->toBe($expected)
-        ->and($httpClient->headers)->toContain('Idempotency-Key: refund-uuid')
-        ->and($httpClient->params)->toBe(['payment_intent' => 'pi_1', 'amount' => 500]);
+        ->and($responseDTO->refundUuid)->toBe($uuid)
+        ->and($httpClient->headers)->toContain("Idempotency-Key: {$uuid}")
+        ->and($httpClient->params)
+        ->toBe(['payment_intent' => 'pi_1', 'amount' => 500, 'metadata' => ['refund_uuid' => $uuid]]);
 })->with([
     ['succeeded', RefundStatusEnum::SUCCEEDED],
     ['pending', RefundStatusEnum::PENDING],

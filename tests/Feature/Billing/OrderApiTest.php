@@ -113,6 +113,7 @@ it('shows an own order with its items, without internal ids and platform fees', 
             'paid_at' => $order->paid_at?->toIso8601String(),
             'created_at' => $order->created_at->toIso8601String(),
             'items' => array_map(static fn (Course $course): array => [
+                'course_id' => $course->id,
                 'course' => ['uuid' => $course->uuid, 'slug' => $course->slug, 'title' => 'Bought course'],
                 'price' => 2499,
                 'discount' => 250,
@@ -123,11 +124,12 @@ it('shows an own order with its items, without internal ids and platform fees', 
 it('keeps an item whose course was deleted from the catalog', function () {
     [$buyer, $headers] = orderBuyer();
     $order = orderAt($buyer, '2026-12-01 10:00');
-    Course::query()->findOrFail(billingOrderItem($order)->course_id)->delete();
+    $courseId = billingOrderItem($order)->course_id;
+    Course::query()->findOrFail($courseId)->delete();
 
     getJson('/api/orders/'.$order->uuid, $headers)
         ->assertOk()
-        ->assertJsonPath('data.items', [['course' => null, 'price' => 2499, 'discount' => 250]]);
+        ->assertJsonPath('data.items', [['course_id' => $courseId, 'course' => null, 'price' => 2499, 'discount' => 250]]);
 });
 
 it('loads the order page with the same number of queries for any number of items', function () {

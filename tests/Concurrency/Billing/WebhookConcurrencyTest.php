@@ -13,7 +13,6 @@ use App\Modules\Billing\Services\PaymentReconciliationService;
 use App\Modules\Billing\Services\WebhookService;
 use App\Shared\Enums\CurrencyEnum;
 use App\Shared\ValueObjects\Money;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 use function Pest\Laravel\assertDatabaseCount;
@@ -51,10 +50,10 @@ it('completes an order once when several jobs process its payment at the same mo
             $announced++;
         });
 
-        // Every worker takes an event of its own: the lock is held until its connection closes.
-        $webhookEvent = WebhookEvent::query()->orderBy('id')->get()->firstOrFail(
-            static fn (WebhookEvent $event): bool => DB::scalar('SELECT pg_try_advisory_lock(?)', [$event->id]) === true,
-        );
+        // Every worker takes an event of its own. The sequence is only a counter here: no coupons are created.
+        $webhookEvent = WebhookEvent::query()
+            ->whereRaw("event_id = 'evt_' || (SELECT nextval('coupons_id_seq'))")
+            ->firstOrFail();
         app(WebhookService::class)->process($webhookEvent->id);
 
         return $announced;
@@ -87,9 +86,9 @@ it('completes a late order once when its webhooks and the reconciliation run at 
             $announced++;
         });
 
-        $webhookEvent = WebhookEvent::query()->orderBy('id')->get()->firstOrFail(
-            static fn (WebhookEvent $event): bool => DB::scalar('SELECT pg_try_advisory_lock(?)', [$event->id]) === true,
-        );
+        $webhookEvent = WebhookEvent::query()
+            ->whereRaw("event_id = 'evt_' || (SELECT nextval('coupons_id_seq'))")
+            ->firstOrFail();
 
         if ($webhookEvent->id % 2 === 0) {
             app(WebhookService::class)->process($webhookEvent->id);

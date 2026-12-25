@@ -30,6 +30,19 @@ final class PaymentProviderException extends RuntimeException
     }
 
     /**
+     * The provider understood the request and said no: nothing was done and a repeat would get the same answer.
+     * Anything else (timeout, 5xx, rate limit, a wrong key on our side) leaves the result unknown or is worth repeating.
+     */
+    public function isRefusal(): bool
+    {
+        return in_array(
+            $this->httpStatus,
+            [Response::HTTP_BAD_REQUEST, Response::HTTP_PAYMENT_REQUIRED, Response::HTTP_NOT_FOUND],
+            true,
+        );
+    }
+
+    /**
      * @return array<string, int|string|null>
      */
     public function context(): array

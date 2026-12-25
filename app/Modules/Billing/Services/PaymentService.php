@@ -12,6 +12,8 @@ use App\Modules\Billing\Models\PaymentProviderLog;
 use App\Modules\Billing\Repositories\PaymentProviderLogRepository;
 use App\Modules\Billing\Sdk\DTO\CheckoutSessionRequestDTO;
 use App\Modules\Billing\Sdk\DTO\CheckoutSessionResponseDTO;
+use App\Modules\Billing\Sdk\DTO\RefundRequestDTO;
+use App\Modules\Billing\Sdk\DTO\RefundResponseDTO;
 use App\Modules\Billing\Sdk\PaymentGatewayFactory;
 use App\Modules\Billing\Sdk\PaymentGatewayInterface;
 use Closure;
@@ -69,7 +71,23 @@ final readonly class PaymentService
     }
 
     /**
-     * @param  Closure(PaymentGatewayInterface): CheckoutSessionResponseDTO  $request
+     * @throws PaymentProviderException
+     */
+    public function createRefund(Order $order, RefundRequestDTO $requestDTO): RefundResponseDTO
+    {
+        return $this->call(
+            $order,
+            PaymentProviderLogTypeEnum::REFUND_CREATE,
+            static fn (PaymentGatewayInterface $gateway): RefundResponseDTO => $gateway->createRefund($requestDTO),
+            requestDTO: $requestDTO,
+        );
+    }
+
+    /**
+     * @template TResponse of CheckoutSessionResponseDTO|RefundResponseDTO
+     *
+     * @param  Closure(PaymentGatewayInterface): TResponse  $request
+     * @return TResponse
      */
     private function call(
         Order $order,
@@ -77,7 +95,7 @@ final readonly class PaymentService
         Closure $request,
         ?BaseDTO $requestDTO = null,
         ?string $externalId = null,
-    ): CheckoutSessionResponseDTO {
+    ): CheckoutSessionResponseDTO|RefundResponseDTO {
         // Only our own DTOs are logged, never raw provider data: they hold no keys and no personal data.
         $log = new PaymentProviderLog([
             'order_id' => $order->id,

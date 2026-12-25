@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Enums\PaymentProviderEnum;
+use App\Modules\Billing\Enums\RefundStatusEnum;
 use App\Modules\Billing\Models\Order;
 use App\Shared\Enums\CurrencyEnum;
 use Illuminate\Database\QueryException;
@@ -170,14 +171,16 @@ it('keeps the billing tables reversible', function () {
     expect(Schema::hasTable('orders'))->toBeFalse()
         ->and(Schema::hasTable('order_items'))->toBeFalse()
         ->and(Schema::hasTable('payment_provider_logs'))->toBeFalse()
-        ->and(Schema::hasTable('webhook_events'))->toBeFalse();
+        ->and(Schema::hasTable('webhook_events'))->toBeFalse()
+        ->and(Schema::hasTable('refunds'))->toBeFalse();
 
     Artisan::call('migrate', ['--path' => 'app/Modules/Billing/Database/Migrations']);
 
     expect(Schema::hasTable('orders'))->toBeTrue()
         ->and(Schema::hasTable('order_items'))->toBeTrue()
         ->and(Schema::hasTable('payment_provider_logs'))->toBeTrue()
-        ->and(Schema::hasTable('webhook_events'))->toBeTrue();
+        ->and(Schema::hasTable('webhook_events'))->toBeTrue()
+        ->and(Schema::hasTable('refunds'))->toBeTrue();
 });
 
 it('can drop the index of unprocessed webhook events and create it again', function () {
@@ -189,3 +192,30 @@ it('can drop the index of unprocessed webhook events and create it again', funct
     Artisan::call('migrate', ['--path' => $path]);
     expect(Schema::hasIndex('webhook_events', 'webhook_events_unprocessed'))->toBeTrue();
 });
+
+it('rejects a refund with an invalid amount or status', function (string $column, int|string $value, string $constraint) {
+    $refund = billingRefund(billingOrder(status: OrderStatusEnum::SUCCESS));
+
+    expect(static fn (): int => DB::table('refunds')->where('id', $refund->id)->update([$column => $value]))
+        ->toThrow(QueryException::class, $constraint);
+})->with([
+    'nothing' => ['amount', 0, 'refunds_amount_positive'],
+    'unknown status' => ['status', 'lost', 'refunds_status_valid'],
+]);
+
+it('allows only one unfinished refund per order', function () {
+    $order = billingOrder(status: OrderStatusEnum::SUCCESS);
+    billingRefund($order, status: RefundStatusEnum::SUCCEEDED);
+    billingRefund($order);
+
+    billingRefund($order);
+})->throws(QueryException::class, 'refunds_one_pending_per_order');
+
+it('refunds an item once, but lets a failed refund be repeated', function () {
+    $order = billingOrder(status: OrderStatusEnum::SUCCESS);
+    $itemId = billingOrderItem($order)->id;
+    billingRefund($order, ['order_item_id' => $itemId], RefundStatusEnum::FAILED);
+    billingRefund($order, ['order_item_id' => $itemId], RefundStatusEnum::SUCCEEDED);
+
+    billingRefund($order, ['order_item_id' => $itemId]);
+})->throws(QueryException::class, 'refunds_item_once');

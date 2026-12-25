@@ -58,6 +58,8 @@ final class OrderResource extends JsonResource
         $courseDTO = $this->courses[$item->course_id] ?? null;
 
         return [
+            // Known even when the course is gone from the catalog: a refund of one course is requested by it.
+            'course_id' => $item->course_id,
             'course' => $courseDTO === null ? null : [
                 'uuid' => $courseDTO->uuid,
                 'slug' => $courseDTO->slug,

@@ -19,7 +19,6 @@ use App\Modules\Billing\Repositories\OrderRepository;
 use App\Modules\Billing\Sdk\DTO\CheckoutSessionResponseDTO;
 use App\Modules\Catalog\Contracts\CourseDirectoryContract;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
-use App\Shared\ValueObjects\Money;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -30,6 +29,7 @@ final readonly class OrderService
     public function __construct(
         private OrderRepository $repository,
         private CouponRepository $couponRepository,
+        private RefundService $refundService,
         private CourseDirectoryContract $courseDirectoryContract,
     ) {}
 
@@ -181,18 +181,19 @@ final readonly class OrderService
         $this->repository->updatePayment($order, $sessionDTO->id, $sessionDTO->paymentId);
         $context = ['order_id' => $order->id, 'status' => $order->status->value, 'payment_id' => $sessionDTO->paymentId];
 
-        if (! $order->status->canTransitionTo(OrderStatusEnum::SUCCESS)) {
-            Log::error('A closed order has been paid, the payment must be refunded.', $context);
-
-            return;
-        }
-
         if ($sessionDTO->total === null || ! $sessionDTO->total->equals($order->totalMoney())) {
             Log::error('The paid amount differs from the order total.', [
                 ...$context,
                 'expected' => $order->totalMoney()->format(),
                 'paid' => $sessionDTO->total?->format(),
             ]);
+
+            return;
+        }
+
+        if (! $order->status->canTransitionTo(OrderStatusEnum::SUCCESS)) {
+            Log::warning('A closed order has been paid, the payment is being refunded.', $context);
+            $this->refundService->refundClosedOrder($order);
 
             return;
         }
@@ -205,16 +206,9 @@ final readonly class OrderService
         return new OrderPaidDTO(
             orderId: $order->id,
             userId: $order->user_id,
-            items: array_values($order->items->map(static fn (OrderItem $item): OrderPaidItemDTO => new OrderPaidItemDTO(
-                orderItemId: $item->id,
-                courseId: $item->course_id,
-                courseVersionId: $item->course_version_id,
-                authorId: $item->author_id,
-                price: Money::of($item->price, $order->currency),
-                discount: Money::of($item->discount, $order->currency),
-                authorShare: Money::of($item->author_share, $order->currency),
-                platformFee: Money::of($item->platform_fee, $order->currency),
-            ))->all()),
+            items: array_values($order->items
+                ->map(static fn (OrderItem $item): OrderPaidItemDTO => $item->toPaidItemDTO($order->currency))
+                ->all()),
         );
     }
 }

@@ -63,4 +63,14 @@ interface PaymentGatewayInterface
      * @throws PaymentProviderException the event cannot be read
      */
     public function findWebhookCheckout(string $type, array $payload): ?CheckoutSessionResponseDTO;
+
+    /**
+     * The refund a stored webhook event is about.
+     *
+     * @param  array<array-key, mixed>  $payload  WebhookEventDTO::$payload
+     * @return RefundResponseDTO|null null when an event of this type is not about a refund
+     *
+     * @throws PaymentProviderException the event cannot be read
+     */
+    public function findWebhookRefund(string $type, array $payload): ?RefundResponseDTO;
 }

@@ -100,23 +100,12 @@ final readonly class StripeSdk implements PaymentGatewayInterface
 
     public function createRefund(RefundRequestDTO $requestDTO): RefundResponseDTO
     {
-        return $this->call(function () use ($requestDTO): RefundResponseDTO {
-            $refund = $this->client->refunds->create([
-                'payment_intent' => $requestDTO->paymentId,
-                'amount' => $requestDTO->amount->amount(),
-            ], ['idempotency_key' => $requestDTO->refundUuid]);
-
-            return new RefundResponseDTO(
-                id: $refund->id,
-                status: match ($refund->status) {
-                    Refund::STATUS_SUCCEEDED => RefundStatusEnum::SUCCEEDED,
-                    Refund::STATUS_PENDING, Refund::STATUS_REQUIRES_ACTION => RefundStatusEnum::PENDING,
-                    Refund::STATUS_FAILED, Refund::STATUS_CANCELED => RefundStatusEnum::FAILED,
-                    default => throw new PaymentProviderException('Stripe returned an unknown refund status.'),
-                },
-                httpStatus: $refund->getLastResponse()?->code,
-            );
-        });
+        return $this->call(fn (): RefundResponseDTO => $this->toRefundDTO($this->client->refunds->create([
+            'payment_intent' => $requestDTO->paymentId,
+            'amount' => $requestDTO->amount->amount(),
+            // Webhooks bring it back, so a refund is found even when the answer to this request was lost.
+            'metadata' => ['refund_uuid' => $requestDTO->refundUuid],
+        ], ['idempotency_key' => $requestDTO->refundUuid])));
     }
 
     public function getWebhookSignatureHeader(): string
@@ -154,6 +143,39 @@ final readonly class StripeSdk implements PaymentGatewayInterface
         }
 
         return $this->toCheckoutDTO($session);
+    }
+
+    public function findWebhookRefund(string $type, array $payload): ?RefundResponseDTO
+    {
+        if (! in_array($type, [Event::REFUND_CREATED, Event::REFUND_UPDATED, Event::REFUND_FAILED], true)) {
+            return null;
+        }
+
+        $refund = Event::constructFrom($payload)->data->object ?? null;
+
+        if (! $refund instanceof Refund) {
+            throw new PaymentProviderException("The Stripe event {$type} has no refund.");
+        }
+
+        return $this->toRefundDTO($refund);
+    }
+
+    private function toRefundDTO(Refund $refund): RefundResponseDTO
+    {
+        $refundUuid = $refund->metadata?->offsetGet('refund_uuid');
+
+        return new RefundResponseDTO(
+            id: $refund->id,
+            status: match ($refund->status) {
+                Refund::STATUS_SUCCEEDED => RefundStatusEnum::SUCCEEDED,
+                Refund::STATUS_PENDING, Refund::STATUS_REQUIRES_ACTION => RefundStatusEnum::PENDING,
+                Refund::STATUS_FAILED, Refund::STATUS_CANCELED => RefundStatusEnum::FAILED,
+                default => throw new PaymentProviderException('Stripe returned an unknown refund status.'),
+            },
+            httpStatus: $refund->getLastResponse()?->code,
+            // Anything else was not set by us, and Postgres would refuse to compare it with a uuid column.
+            refundUuid: is_string($refundUuid) && Str::isUuid($refundUuid) ? $refundUuid : null,
+        );
     }
 
     private function toCheckoutDTO(Session $session): CheckoutSessionResponseDTO

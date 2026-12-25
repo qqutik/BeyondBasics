@@ -7,6 +7,7 @@ namespace App\Modules\Billing\Repositories;
 use App\Modules\Billing\DTO\Order\OrderFilterDTO;
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Enums\PaymentProviderEnum;
+use App\Modules\Billing\Enums\RefundStatusEnum;
 use App\Modules\Billing\Filters\Order\OrderFilters;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
@@ -89,6 +90,15 @@ final readonly class OrderRepository
     }
 
     /**
+     * The user's order, locked until the end of the transaction. Call it inside one.
+     * 404 like findOneByUuid().
+     */
+    public function findOneByUuidForUpdate(string $uuid, int $userId): Order
+    {
+        return Order::query()->byUserId($userId)->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+    }
+
+    /**
      * The order of a payment session, locked until the end of the transaction. Call it inside one.
      *
      * The uuid is for an order whose session id is not saved yet. One query on purpose: if the id is being saved
@@ -128,8 +138,8 @@ final readonly class OrderRepository
     }
 
     /**
-     * Does the user already own any of the courses? A fully refunded order does not count.
-     * A partially refunded one does: which of its courses came back is not known here yet.
+     * Does the user already own any of the courses? A refunded one can be bought again:
+     * a fully refunded order does not count, nor does a refunded course of a partially refunded one.
      *
      * @param  list<int>  $courseIds
      */
@@ -138,7 +148,10 @@ final readonly class OrderRepository
         return Order::query()
             ->byUserId($userId)
             ->whereIn('status', [OrderStatusEnum::SUCCESS, OrderStatusEnum::PARTIALLY_REFUNDED])
-            ->whereHas('items', static fn (Builder $query) => $query->whereIn('course_id', $courseIds))
+            ->whereHas('items', static fn (Builder $query) => $query
+                ->whereIn('course_id', $courseIds)
+                ->whereDoesntHave('refunds', static fn (Builder $query) => $query
+                    ->where('status', RefundStatusEnum::SUCCEEDED)))
             ->exists();
     }
 

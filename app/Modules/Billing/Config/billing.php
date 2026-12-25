@@ -32,11 +32,21 @@ return [
         'cancel_path' => '/orders/{uuid}?checkout=canceled',
     ],
 
+    'refunds' => [
+        // How long after the payment the buyer may ask for the money back. Payouts must hold the author's part as long.
+        'window_days' => 14,
+        // How long an unanswered refund is repeated. Stripe forgets an idempotency key after 24 hours,
+        // a later repeat could give the money back twice.
+        'retry_hours' => 23,
+    ],
+
     // billing:reconcile, the safety net for lost webhooks.
     'reconciliation' => [
         // How long after checkout.ttl_minutes the webhook may still come on its own.
         'order_grace_minutes' => 15,
         // Must be longer than all attempts of ProcessWebhookJob with their pauses (about 22 minutes).
         'webhook_stuck_minutes' => 30,
+        // The same for ProcessRefundJob.
+        'refund_stuck_minutes' => 30,
     ],
 ];

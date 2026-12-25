@@ -21,6 +21,7 @@ final readonly class WebhookService
         private PaymentGatewayFactory $gatewayFactory,
         private WebhookEventRepository $repository,
         private OrderService $orderService,
+        private RefundService $refundService,
     ) {}
 
     public function getSignatureHeader(PaymentProviderEnum $providerEnum): string
@@ -78,12 +79,15 @@ final readonly class WebhookService
                 return;
             }
 
-            $sessionDTO = $this->gatewayFactory->make($webhookEvent->provider)
-                ->findWebhookCheckout($webhookEvent->type, $webhookEvent->payload);
+            $gateway = $this->gatewayFactory->make($webhookEvent->provider);
+            $sessionDTO = $gateway->findWebhookCheckout($webhookEvent->type, $webhookEvent->payload);
+            $refundDTO = $gateway->findWebhookRefund($webhookEvent->type, $webhookEvent->payload);
 
             // A type we do not handle counts as processed.
             if ($sessionDTO !== null) {
                 $this->orderService->applyCheckout($webhookEvent->provider, $sessionDTO);
+            } elseif ($refundDTO !== null) {
+                $this->refundService->applyWebhook($refundDTO);
             }
 
             $this->repository->markAsProcessed($webhookEvent);

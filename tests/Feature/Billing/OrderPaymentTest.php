@@ -3,13 +3,17 @@
 declare(strict_types=1);
 
 use App\Modules\Billing\Enums\OrderStatusEnum;
+use App\Modules\Billing\Enums\RefundReasonEnum;
 use App\Modules\Billing\Events\OrderPaidEvent;
 use App\Modules\Billing\Events\PaymentFailedEvent;
+use App\Modules\Billing\Jobs\ProcessRefundJob;
 use App\Modules\Billing\Models\Order;
+use App\Modules\Billing\Models\Refund;
 use App\Modules\Billing\Models\WebhookEvent;
 use App\Modules\Billing\Services\CouponService;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 
 use function Pest\Laravel\freezeSecond;
 
@@ -104,18 +108,25 @@ it('ignores an expired session of an order that is already paid', function () {
     Event::assertNotDispatched(PaymentFailedEvent::class);
 });
 
-it('does not complete a closed order but keeps the payment id for a refund', function (OrderStatusEnum $status) {
+it('does not complete a closed order but gives the payment back, once', function (OrderStatusEnum $status) {
     Event::fake([OrderPaidEvent::class]);
-    $log = Log::spy();
+    Queue::fake([ProcessRefundJob::class]);
     $order = orderWithSession($status);
 
     deliverStripeEvent($order);
+    deliverStripeEvent($order, id: 'evt_2');
 
     expect($order->refresh()->status)->toBe($status)
         ->and($order->payment_id)->toBe('pi_1')
         ->and($order->paid_at)->toBeNull();
     Event::assertNotDispatched(OrderPaidEvent::class);
-    $log->shouldHaveReceived('error')->once();
+
+    $refund = Refund::query()->sole();
+    expect($refund->order_id)->toBe($order->id)
+        ->and($refund->amount)->toBe($order->total)
+        ->and($refund->reason)->toBe(RefundReasonEnum::CLOSED_ORDER);
+    Queue::assertPushedTimes(ProcessRefundJob::class, 1);
+    Queue::assertPushed(ProcessRefundJob::class, static fn (ProcessRefundJob $job): bool => $job->refundId === $refund->id);
 })->with([
     'canceled' => OrderStatusEnum::CANCELED,
     'expired' => OrderStatusEnum::EXPIRED,

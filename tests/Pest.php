@@ -5,9 +5,12 @@ declare(strict_types=1);
 use App\Modules\Billing\Enums\CouponTypeEnum;
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Enums\PaymentProviderEnum;
+use App\Modules\Billing\Enums\RefundReasonEnum;
+use App\Modules\Billing\Enums\RefundStatusEnum;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
+use App\Modules\Billing\Models\Refund;
 use App\Modules\Billing\Sdk\Stripe\StripeSdk;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
 use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
@@ -196,6 +199,38 @@ function billingOrderItem(Order $order, array $attributes = []): OrderItem
         'author_share' => 1799,
         'platform_fee' => 450,
     ], $attributes));
+}
+
+/**
+ * A saved refund of the whole order, requested by the buyer unless told otherwise.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function billingRefund(Order $order, array $attributes = [], RefundStatusEnum $status = RefundStatusEnum::PENDING): Refund
+{
+    $refund = new Refund(array_merge([
+        'order_id' => $order->id,
+        'amount' => $order->total,
+        'reason' => RefundReasonEnum::BUYER_REQUEST,
+    ], $attributes));
+    $refund->status = $status;
+    $refund->save();
+
+    return $refund;
+}
+
+/**
+ * A paid order of two items, 22.49 USD each.
+ */
+function paidOrder(string $paymentId = 'pi_1'): Order
+{
+    $order = billingOrder(status: OrderStatusEnum::SUCCESS);
+    $order->payment_id = $paymentId;
+    $order->save();
+    billingOrderItem($order);
+    billingOrderItem($order);
+
+    return $order;
 }
 
 /**

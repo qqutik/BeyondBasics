@@ -31,6 +31,12 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     /** @var array<string, Money> what the buyer paid, by session id */
     public array $payments = [];
 
+    /** @var list<RefundRequestDTO> */
+    public array $refundRequests = [];
+
+    /** The answer to every new refund. */
+    public RefundStatusEnum $refundStatus = RefundStatusEnum::SUCCEEDED;
+
     /** The provider is down: every call fails with this. */
     public ?PaymentProviderException $failure = null;
 
@@ -83,9 +89,15 @@ final class FakePaymentGateway implements PaymentGatewayInterface
 
     public function createRefund(RefundRequestDTO $requestDTO): RefundResponseDTO
     {
+        $this->refundRequests[] = $requestDTO;
         $this->failIfDown();
 
-        return new RefundResponseDTO('re_'.$requestDTO->refundUuid, RefundStatusEnum::SUCCEEDED, 200);
+        return new RefundResponseDTO(
+            're_'.$requestDTO->refundUuid,
+            $this->refundStatus,
+            200,
+            $requestDTO->refundUuid,
+        );
     }
 
     public function getWebhookSignatureHeader(): string
@@ -99,6 +111,11 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     }
 
     public function findWebhookCheckout(string $type, array $payload): ?CheckoutSessionResponseDTO
+    {
+        throw new PaymentProviderException('Test webhooks against the real SDK.');
+    }
+
+    public function findWebhookRefund(string $type, array $payload): ?RefundResponseDTO
     {
         throw new PaymentProviderException('Test webhooks against the real SDK.');
     }
