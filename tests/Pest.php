@@ -16,6 +16,7 @@ use App\Modules\Catalog\Models\CourseVersion;
 use App\Modules\Identity\Enums\Role;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
+use Illuminate\Concurrency\ProcessDriver;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -224,4 +225,70 @@ function fakePaymentGateway(): FakePaymentGateway
     app()->instance(StripeSdk::class, $gateway);
 
     return $gateway;
+}
+
+/**
+ * Runs the task in separate PHP processes, each with its own connection, started at the same moment.
+ *
+ * @param  Closure(): int  $task
+ * @return int sum of the results
+ */
+function sumOfParallelRuns(int $workers, Closure $task): int
+{
+    // With --parallel the database name is changed at runtime, a new process would not know it.
+    $database = DB::connection()->getDatabaseName();
+
+    // Pest runs the test inside a generated class that does not exist in the new process.
+    $task = Closure::bind($task, null, TestCase::class);
+
+    $worker = static function () use ($database, $workers, $task): int {
+        config(['database.connections.pgsql.database' => $database]);
+        DB::purge('pgsql');
+
+        // Barrier: every worker holds the same shared lock and waits until all of them do.
+        DB::select('SELECT pg_advisory_lock_shared(4242)');
+        $deadline = microtime(true) + 30;
+
+        do {
+            $ready = DB::scalar("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 4242
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())");
+
+            if (microtime(true) > $deadline) {
+                throw new RuntimeException('Not all workers have started.');
+            }
+        } while ($ready < $workers);
+
+        return $task();
+    };
+
+    $results = app(ProcessDriver::class)->run(array_fill(0, $workers, $worker));
+
+    return array_sum(array_filter($results, is_int(...)));
+}
+
+/**
+ * A saved course that is on sale.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function sellableCourse(array $attributes = [], CourseStatusEnum $status = CourseStatusEnum::PUBLISHED): Course
+{
+    $course = Course::query()->create(array_merge([
+        'user_id' => User::factory()->create()->id,
+        'slug' => 'course-'.Str::lower(Str::random(12)),
+        'title' => 'Course on sale',
+        'price' => 2499,
+        'currency' => CurrencyEnum::USD,
+    ], $attributes));
+
+    $version = new CourseVersion(['course_id' => $course->id, 'published_at' => now(), 'snapshot' => []]);
+    $version->version = 1;
+    $version->save();
+
+    $course->status = $status;
+    $course->published_version_id = $version->id;
+    $course->published_at = now();
+    $course->save();
+
+    return $course;
 }

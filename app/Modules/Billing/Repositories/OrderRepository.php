@@ -8,6 +8,8 @@ use App\Modules\Billing\DTO\Order\OrderFilterDTO;
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Filters\Order\OrderFilters;
 use App\Modules\Billing\Models\Order;
+use App\Modules\Billing\Models\OrderItem;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -45,6 +47,19 @@ final readonly class OrderRepository
             ->firstOrFail();
     }
 
+    public function findOneById(int $orderId): Order
+    {
+        return Order::query()->findOrFail($orderId);
+    }
+
+    /**
+     * There is at most one, see the orders_one_pending_per_user index.
+     */
+    public function findOnePending(int $userId): ?Order
+    {
+        return Order::query()->byUserId($userId)->where('status', OrderStatusEnum::PENDING)->first();
+    }
+
     /**
      * The order with its row locked until the end of the transaction. Call it inside one.
      */
@@ -67,6 +82,36 @@ final readonly class OrderRepository
                 static fn (OrderStatusEnum $statusEnum): bool => $statusEnum->wasPaid(),
             ))
             ->exists();
+    }
+
+    /**
+     * Does the user already own any of the courses? A fully refunded order does not count.
+     * A partially refunded one does: which of its courses came back is not known here yet.
+     *
+     * @param  list<int>  $courseIds
+     */
+    public function hasBoughtAny(int $userId, array $courseIds): bool
+    {
+        return Order::query()
+            ->byUserId($userId)
+            ->whereIn('status', [OrderStatusEnum::SUCCESS, OrderStatusEnum::PARTIALLY_REFUNDED])
+            ->whereHas('items', static fn (Builder $query) => $query->whereIn('course_id', $courseIds))
+            ->exists();
+    }
+
+    /**
+     * @param  list<OrderItem>  $items
+     */
+    public function store(Order $order, array $items): void
+    {
+        $order->save();
+        $order->items()->saveMany($items);
+    }
+
+    public function updateCheckoutId(Order $order, string $checkoutId): void
+    {
+        $order->checkout_id = $checkoutId;
+        $order->save();
     }
 
     public function updateStatus(Order $order, OrderStatusEnum $statusEnum): void

@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Modules\Billing\Providers;
 
 use App\Modules\Billing\Sdk\Stripe\StripeSdk;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
@@ -26,6 +30,10 @@ final class BillingServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Every checkout makes several calls to the payment provider. The route requires a login.
+        RateLimiter::for('checkout', static fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('checkout|'.(Auth::id() ?? $request->ip())));
+
         Route::middleware('api')
             ->prefix('api')
             ->group(__DIR__.'/../Routes/api.php');

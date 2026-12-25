@@ -18,5 +18,17 @@ return [
         'max_items' => 20,
         // Used when the buyer does not choose a provider. A PaymentProviderEnum value.
         'default_provider' => 'stripe',
+        // How long the payment page lives. Stripe accepts 30 minutes to 24 hours.
+        'ttl_minutes' => 30,
+        // Smallest total the provider can charge, in minor units. Stripe: 0.50 for USD and EUR. UAH has no
+        // published minimum, the charge must be worth the minimum of the payout currency: 30 UAH leaves a margin.
+        'min_totals' => [
+            'USD' => 50,
+            'EUR' => 50,
+            'UAH' => 3000,
+        ],
+        // Pages of the client app (identity.frontend_url) the provider sends the buyer back to.
+        'success_path' => '/orders/{uuid}?checkout=success',
+        'cancel_path' => '/orders/{uuid}?checkout=canceled',
     ],
 ];

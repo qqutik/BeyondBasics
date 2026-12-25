@@ -6,49 +6,8 @@ use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Services\CouponService;
 use App\Modules\Billing\Services\OrderService;
-use Illuminate\Concurrency\ProcessDriver;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Tests\TestCase;
-
-/**
- * Runs the task in separate PHP processes, each with its own connection, started at the same moment.
- *
- * @param  Closure(): int  $task
- * @return int sum of the results
- */
-function sumOfParallelRuns(int $workers, Closure $task): int
-{
-    // With --parallel the database name is changed at runtime, a new process would not know it.
-    $database = DB::connection()->getDatabaseName();
-
-    // Pest runs the test inside a generated class that does not exist in the new process.
-    $task = Closure::bind($task, null, TestCase::class);
-
-    $worker = static function () use ($database, $workers, $task): int {
-        config(['database.connections.pgsql.database' => $database]);
-        DB::purge('pgsql');
-
-        // Barrier: every worker holds the same shared lock and waits until all of them do.
-        DB::select('SELECT pg_advisory_lock_shared(4242)');
-        $deadline = microtime(true) + 30;
-
-        do {
-            $ready = DB::scalar("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 4242
-                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())");
-
-            if (microtime(true) > $deadline) {
-                throw new RuntimeException('Not all workers have started.');
-            }
-        } while ($ready < $workers);
-
-        return $task();
-    };
-
-    $results = app(ProcessDriver::class)->run(array_fill(0, $workers, $worker));
-
-    return array_sum(array_filter($results, is_int(...)));
-}
 
 it('never gives out more uses than the coupon has', function () {
     $couponId = billingCoupon(['max_uses' => 10])->id;
