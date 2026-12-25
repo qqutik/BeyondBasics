@@ -9,6 +9,7 @@ use App\Modules\Billing\Repositories\CouponRepository;
 use App\Modules\Billing\Repositories\OrderRepository;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
 use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 final readonly class CouponService
 {
     private const string ONCE_PER_USER_INDEX = 'orders_coupon_once_per_user';
+
+    private const string COUPON_FOREIGN_KEY = 'orders_coupon_id_foreign';
 
     public function __construct(
         private CouponRepository $repository,
@@ -37,7 +40,7 @@ final readonly class CouponService
 
         // One answer for "no such code" and "not active", so codes cannot be guessed by the difference.
         if ($coupon === null || ! $coupon->isValidAt(now())) {
-            $this->refuse('The coupon does not exist or is not active.');
+            $this->refuseAsNotActive();
         }
 
         $coveredCourseDTOs = array_filter(
@@ -59,7 +62,8 @@ final readonly class CouponService
             $this->refuseAsAlreadyUsed();
         }
 
-        if (! $coupon->hasUsesLeft()) {
+        // The last use may be held by the buyer's own unpaid order: a new checkout cancels it and frees the coupon.
+        if (! $coupon->hasUsesLeft() && $this->orderRepository->findOnePending($userId)?->coupon_id !== $coupon->id) {
             $this->refuseAsUsedUp();
         }
 
@@ -98,7 +102,19 @@ final readonly class CouponService
             }
 
             $this->refuseAsAlreadyUsed();
+        } catch (QueryException $exception) {
+            // An admin deleted the coupon after findUsableByCode().
+            if (! str_contains($exception->getMessage(), self::COUPON_FOREIGN_KEY)) {
+                throw $exception;
+            }
+
+            $this->refuseAsNotActive();
         }
+    }
+
+    private function refuseAsNotActive(): never
+    {
+        $this->refuse('The coupon does not exist or is not active.');
     }
 
     private function refuseAsAlreadyUsed(): never

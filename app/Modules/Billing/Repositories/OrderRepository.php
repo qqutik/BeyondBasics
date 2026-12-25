@@ -138,6 +138,14 @@ final readonly class OrderRepository
     }
 
     /**
+     * Orders in any status: also a closed one keeps its link to the coupon.
+     */
+    public function hasAnyWithCoupon(int $couponId): bool
+    {
+        return Order::query()->where('coupon_id', $couponId)->exists();
+    }
+
+    /**
      * Does the user already own any of the courses? A refunded one can be bought again:
      * a fully refunded order does not count, nor does a refunded course of a partially refunded one.
      *

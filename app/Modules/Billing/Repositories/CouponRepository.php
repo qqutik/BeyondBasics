@@ -4,11 +4,53 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Repositories;
 
+use App\Modules\Billing\DTO\Coupon\CouponFilterDTO;
+use App\Modules\Billing\Filters\Coupon\CouponFilters;
 use App\Modules\Billing\Models\Coupon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 final readonly class CouponRepository
 {
+    public function __construct(
+        private CouponFilters $filters,
+    ) {}
+
+    /**
+     * @return LengthAwarePaginator<int, Coupon>
+     */
+    public function findAll(CouponFilterDTO $filterDTO): LengthAwarePaginator
+    {
+        return $this->filters
+            ->apply(Coupon::query(), $filterDTO)
+            ->orderByDesc('id')
+            ->paginate($filterDTO->perPage)
+            ->withQueryString();
+    }
+
+    public function findOneById(int $couponId): Coupon
+    {
+        return Coupon::query()->findOrFail($couponId);
+    }
+
+    /**
+     * The coupon with its row locked until the end of the transaction. Call it inside one.
+     */
+    public function findOneByIdForUpdate(int $couponId): Coupon
+    {
+        return Coupon::query()->lockForUpdate()->findOrFail($couponId);
+    }
+
+    public function save(Coupon $coupon): void
+    {
+        $coupon->save();
+    }
+
+    public function destroy(Coupon $coupon): void
+    {
+        $coupon->delete();
+    }
+
     /**
      * @param  string  $code  upper case, as stored
      */

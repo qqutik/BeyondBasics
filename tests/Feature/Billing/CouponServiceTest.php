@@ -131,3 +131,10 @@ it('does not blame the coupon for a second pending order', function () {
         fn (): Order => billingOrder(['user_id' => $first->user_id, 'coupon_id' => $coupon->id]),
     );
 })->throws(UniqueConstraintViolationException::class, 'orders_one_pending_per_user');
+
+it('refuses a coupon that was deleted before the order was created', function () {
+    $coupon = billingCoupon();
+    $coupon->delete();
+
+    app(CouponService::class)->reserve($coupon, fn (): Order => billingOrder(['coupon_id' => $coupon->id]));
+})->throws(ValidationException::class, COUPON_NOT_ACTIVE);

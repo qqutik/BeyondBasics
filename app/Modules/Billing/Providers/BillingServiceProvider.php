@@ -36,6 +36,9 @@ final class BillingServiceProvider extends ServiceProvider
         RateLimiter::for('checkout', static fn (Request $request): Limit => Limit::perMinute(10)
             ->by('checkout|'.(Auth::id() ?? $request->ip())));
 
+        RateLimiter::for('coupon', static fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('coupon|'.(Auth::id() ?? $request->ip())));
+
         Route::middleware('api')
             ->prefix('api')
             ->group(__DIR__.'/../Routes/api.php');

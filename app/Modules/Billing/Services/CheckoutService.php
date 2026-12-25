@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Services;
 
+use App\Modules\Billing\DTO\Coupon\CouponValidateDTO;
 use App\Modules\Billing\DTO\Order\CheckoutDTO;
 use App\Modules\Billing\DTO\Order\CheckoutResultDTO;
 use App\Modules\Billing\DTO\Order\OrderAmountsDTO;
@@ -51,7 +52,7 @@ final readonly class CheckoutService
      */
     public function checkout(CheckoutDTO $checkoutDTO): CheckoutResultDTO
     {
-        $courseDTOs = $this->getPurchasableCourses($checkoutDTO);
+        $courseDTOs = $this->getPurchasableCourses($checkoutDTO->userId, $checkoutDTO->courseIds);
 
         // Before the coupon check: the previous order may hold the last use of the same coupon.
         $this->closePreviousOrder($checkoutDTO->userId);
@@ -59,9 +60,7 @@ final readonly class CheckoutService
         $coupon = $checkoutDTO->couponCode === null
             ? null
             : $this->couponService->findUsableByCode($checkoutDTO->couponCode, $courseDTOs, $checkoutDTO->userId);
-        $amountsDTO = $this->orderPricingService
-            ->calculate($courseDTOs, $coupon, Config::integer('billing.platform_fee_bps'));
-        $this->assertPayable($amountsDTO->total);
+        $amountsDTO = $this->calculate($courseDTOs, $coupon);
 
         $order = $this->createOrder($checkoutDTO, $courseDTOs, $coupon, $amountsDTO);
 
@@ -73,14 +72,42 @@ final readonly class CheckoutService
     }
 
     /**
+     * What a checkout of these courses with the coupon would cost now. Refuses what the checkout would refuse,
+     * but reserves nothing and leaves the buyer's pending order alone.
+     *
+     * @throws ValidationException
+     */
+    public function previewCoupon(CouponValidateDTO $couponValidateDTO): OrderAmountsDTO
+    {
+        $courseDTOs = $this->getPurchasableCourses($couponValidateDTO->userId, $couponValidateDTO->courseIds);
+        $coupon = $this->couponService
+            ->findUsableByCode($couponValidateDTO->couponCode, $courseDTOs, $couponValidateDTO->userId);
+
+        return $this->calculate($courseDTOs, $coupon);
+    }
+
+    /**
+     * @param  array<int, CourseDirectoryDTO>  $courseDTOs
+     */
+    private function calculate(array $courseDTOs, ?Coupon $coupon): OrderAmountsDTO
+    {
+        $amountsDTO = $this->orderPricingService
+            ->calculate($courseDTOs, $coupon, Config::integer('billing.platform_fee_bps'));
+        $this->assertPayable($amountsDTO->total);
+
+        return $amountsDTO;
+    }
+
+    /**
+     * @param  list<int>  $courseIds
      * @return array<int, CourseDirectoryDTO> in the order of the request
      */
-    private function getPurchasableCourses(CheckoutDTO $checkoutDTO): array
+    private function getPurchasableCourses(int $userId, array $courseIds): array
     {
-        $foundDTOs = $this->courseDirectoryContract->findMany($checkoutDTO->courseIds);
+        $foundDTOs = $this->courseDirectoryContract->findMany($courseIds);
         $courseDTOs = [];
 
-        foreach ($checkoutDTO->courseIds as $courseId) {
+        foreach ($courseIds as $courseId) {
             $courseDTO = $foundDTOs[$courseId] ?? null;
 
             // One answer for "no such course" and "not on sale": drafts of other authors are not revealed.
@@ -92,7 +119,7 @@ final readonly class CheckoutService
                 $this->refuse("Course {$courseId} is free, it does not need a checkout.");
             }
 
-            if ($courseDTO->isOwnedBy($checkoutDTO->userId)) {
+            if ($courseDTO->isOwnedBy($userId)) {
                 $this->refuse("Course {$courseId} is your own.");
             }
 
@@ -104,7 +131,7 @@ final readonly class CheckoutService
         }
 
         // Here, so a refused checkout does not cancel the previous order. Checked again in createOrder().
-        $this->assertNotBought($checkoutDTO);
+        $this->assertNotBought($userId, $courseIds);
 
         return $courseDTOs;
     }
@@ -194,7 +221,7 @@ final readonly class CheckoutService
 
             // Again, now that no other order of the buyer can be pending: one could have been paid
             // since the first check, and the same course would be sold twice.
-            $this->assertNotBought($checkoutDTO);
+            $this->assertNotBought($checkoutDTO->userId, $checkoutDTO->courseIds);
 
             if ($amountsDTO->total->isZero()) {
                 $this->orderService->markAsPaid($order->id);
@@ -290,9 +317,12 @@ final readonly class CheckoutService
             .str_replace('{uuid}', $order->uuid, Config::string("billing.checkout.{$pathKey}"));
     }
 
-    private function assertNotBought(CheckoutDTO $checkoutDTO): void
+    /**
+     * @param  list<int>  $courseIds
+     */
+    private function assertNotBought(int $userId, array $courseIds): void
     {
-        if ($this->orderRepository->hasBoughtAny($checkoutDTO->userId, $checkoutDTO->courseIds)) {
+        if ($this->orderRepository->hasBoughtAny($userId, $courseIds)) {
             $this->refuse('You have already bought one of these courses.');
         }
     }
