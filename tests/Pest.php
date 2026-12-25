@@ -8,11 +8,14 @@ use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
+use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
+use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Models\CourseVersion;
 use App\Modules\Identity\Enums\Role;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +44,12 @@ pest()->extend(TestCase::class)
 
 pest()->extend(TestCase::class)
     ->in('Unit');
+
+// Races between real connections: they do not see the transaction RefreshDatabase wraps a test in,
+// so these tests commit their data and rebuild the schema instead.
+pest()->extend(TestCase::class)
+    ->use(DatabaseMigrations::class)
+    ->in('Concurrency');
 
 /*
 |--------------------------------------------------------------------------
@@ -182,4 +191,24 @@ function billingOrderItem(Order $order, array $attributes = []): OrderItem
         'author_share' => 1799,
         'platform_fee' => 450,
     ], $attributes));
+}
+
+/**
+ * What Catalog tells Billing about a published course. Not saved.
+ */
+function pricedCourse(int $id, int $price, int $authorId = 1, CurrencyEnum $currency = CurrencyEnum::USD): CourseDirectoryDTO
+{
+    return new CourseDirectoryDTO(
+        id: $id,
+        uuid: "uuid-{$id}",
+        authorId: $authorId,
+        categoryId: null,
+        slug: "course-{$id}",
+        title: "Course {$id}",
+        status: CourseStatusEnum::PUBLISHED,
+        price: $price,
+        currency: $currency,
+        publishedVersionId: $id,
+        publishedAt: null,
+    );
 }

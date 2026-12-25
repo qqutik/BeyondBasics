@@ -7,27 +7,8 @@ use App\Modules\Billing\DTO\Order\OrderItemAmountsDTO;
 use App\Modules\Billing\Enums\CouponTypeEnum;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Services\OrderPricingService;
-use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
-use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Shared\Enums\CurrencyEnum;
 use App\Shared\Exceptions\CurrencyMismatchException;
-
-function pricedCourse(int $id, int $price, int $authorId = 1, CurrencyEnum $currency = CurrencyEnum::USD): CourseDirectoryDTO
-{
-    return new CourseDirectoryDTO(
-        id: $id,
-        uuid: "uuid-{$id}",
-        authorId: $authorId,
-        categoryId: null,
-        slug: "course-{$id}",
-        title: "Course {$id}",
-        status: CourseStatusEnum::PUBLISHED,
-        price: $price,
-        currency: $currency,
-        publishedVersionId: $id,
-        publishedAt: null,
-    );
-}
 
 function percentCoupon(int $percent, ?int $courseId = null, ?int $authorId = null): Coupon
 {
