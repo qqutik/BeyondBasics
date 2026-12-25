@@ -64,6 +64,15 @@ final class Coupon extends Model
     }
 
     /**
+     * Does the coupon cover this course? Both limits are optional; when both are set, both must match.
+     */
+    public function appliesTo(int $courseId, int $authorId): bool
+    {
+        return ($this->course_id === null || $this->course_id === $courseId)
+            && ($this->user_id === null || $this->user_id === $authorId);
+    }
+
+    /**
      * Discount this coupon gives on $price. Never more than the price itself, so the total cannot go negative.
      *
      * @throws CurrencyMismatchException a FIXED coupon in another currency than the price
