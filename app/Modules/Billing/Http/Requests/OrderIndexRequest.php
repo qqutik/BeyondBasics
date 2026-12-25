@@ -35,7 +35,7 @@ final class OrderIndexRequest extends FormRequest
                 : ['sometimes', 'date'],
 
             'page' => ['nullable', 'integer', 'min:1'],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:'.Config::integer('billing.pagination.max_per_page')],
         ];
     }
 
@@ -44,8 +44,8 @@ final class OrderIndexRequest extends FormRequest
         return new OrderFilterDTO(
             currency: $this->filled('currency') ? $this->enum('currency', CurrencyEnum::class) : null,
             status: $this->filled('status') ? $this->enum('status', OrderStatusEnum::class) : null,
-            date_from: $this->filled('date_from') ? $this->date('date_from') : null,
-            date_to: $this->filled('date_to') ? $this->date('date_to') : null,
+            dateFrom: $this->filled('date_from') ? $this->date('date_from') : null,
+            dateTo: $this->filled('date_to') ? $this->date('date_to') : null,
 
             perPage: $this->integer('per_page', Config::integer('billing.pagination.per_page')),
         );

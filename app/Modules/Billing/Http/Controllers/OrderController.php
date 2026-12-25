@@ -10,27 +10,24 @@ use App\Modules\Billing\Services\OrderService;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Auth;
 
-/**
- * The buyer's own orders. Both routes are behind auth:api, and every query is scoped to the current user.
- */
 final readonly class OrderController
 {
     public function __construct(private OrderService $service) {}
 
     public function index(OrderIndexRequest $request): AnonymousResourceCollection
     {
-        return OrderResource::collection($this->service->findAll($request->toDTO(), $this->userId()));
+        return OrderResource::collection($this->service->findAll($request->toDTO(), $this->getUserId()));
     }
 
     public function show(string $uuid): OrderResource
     {
-        return new OrderResource($this->service->findOneByUuid($uuid, $this->userId()));
+        return new OrderResource($this->service->findOneByUuid($uuid, $this->getUserId()));
     }
 
     /**
      * Same as in Catalog: the guard returns int|string|null, the routes guarantee a logged-in user.
      */
-    private function userId(): int
+    private function getUserId(): int
     {
         $id = Auth::id();
 

@@ -14,9 +14,8 @@ final class OrderFilterDTO extends BaseDTO
     public function __construct(
         public readonly ?CurrencyEnum $currency,
         public readonly ?OrderStatusEnum $status,
-        public readonly ?Carbon $date_from,
-        public readonly ?Carbon $date_to,
-
+        public readonly ?Carbon $dateFrom,
+        public readonly ?Carbon $dateTo,
         public readonly int $perPage,
     ) {}
 }

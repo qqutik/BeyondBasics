@@ -10,7 +10,7 @@ use App\Modules\Billing\Models\Order;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Status of the draft in the editor (draft / review / published / declined / archived).
+ * Orders in one currency.
  *
  * @implements QueryFilterInterface<Order, OrderFilterDTO>
  */

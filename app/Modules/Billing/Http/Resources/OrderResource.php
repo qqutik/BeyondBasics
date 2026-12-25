@@ -20,12 +20,14 @@ final class OrderResource extends JsonResource
 
         return [
             'uuid' => $order->uuid,
+            'status' => $order->status,
             'provider' => $order->provider,
             'total' => $order->total,
             'subtotal' => $order->subtotal,
             'discount' => $order->discount,
             'currency' => $order->currency,
-            //            'coupon_id' => $order->coupon_id,
+            'paid_at' => $order->paid_at?->toIso8601String(),
+            'created_at' => $order->created_at->toIso8601String(),
         ];
     }
 }

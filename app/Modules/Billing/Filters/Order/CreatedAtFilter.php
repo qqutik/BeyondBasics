@@ -18,12 +18,12 @@ final class CreatedAtFilter implements QueryFilterInterface
 {
     public function apply(Builder $query, object $filter): void
     {
-        if ($filter->date_from !== null) {
-            $query->whereDate('created_at', '>=', $filter->date_from);
+        if ($filter->dateFrom !== null) {
+            $query->whereDate('created_at', '>=', $filter->dateFrom);
         }
 
-        if ($filter->date_to !== null) {
-            $query->whereDate('created_at', '<=', $filter->date_to);
+        if ($filter->dateTo !== null) {
+            $query->whereDate('created_at', '<=', $filter->dateTo);
         }
     }
 }
