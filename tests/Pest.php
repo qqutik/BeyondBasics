@@ -8,6 +8,7 @@ use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
+use App\Modules\Billing\Sdk\Stripe\StripeSdk;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
 use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Modules\Catalog\Models\Course;
@@ -26,6 +27,7 @@ use function Pest\Laravel\postJson;
 
 use PHPOpenSourceSaver\JWTAuth\JWTGuard;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Fakes\FakePaymentGateway;
 use Tests\TestCase;
 
 /*
@@ -211,4 +213,15 @@ function pricedCourse(int $id, int $price, int $authorId = 1, CurrencyEnum $curr
         publishedVersionId: $id,
         publishedAt: null,
     );
+}
+
+/**
+ * Replaces the Stripe SDK with a provider in memory.
+ */
+function fakePaymentGateway(): FakePaymentGateway
+{
+    $gateway = new FakePaymentGateway;
+    app()->instance(StripeSdk::class, $gateway);
+
+    return $gateway;
 }

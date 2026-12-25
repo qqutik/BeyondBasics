@@ -168,10 +168,12 @@ it('keeps the billing tables reversible', function () {
     Artisan::call('migrate:rollback', ['--path' => 'app/Modules/Billing/Database/Migrations']);
 
     expect(Schema::hasTable('orders'))->toBeFalse()
-        ->and(Schema::hasTable('order_items'))->toBeFalse();
+        ->and(Schema::hasTable('order_items'))->toBeFalse()
+        ->and(Schema::hasTable('payment_provider_logs'))->toBeFalse();
 
     Artisan::call('migrate', ['--path' => 'app/Modules/Billing/Database/Migrations']);
 
     expect(Schema::hasTable('orders'))->toBeTrue()
-        ->and(Schema::hasTable('order_items'))->toBeTrue();
+        ->and(Schema::hasTable('order_items'))->toBeTrue()
+        ->and(Schema::hasTable('payment_provider_logs'))->toBeTrue();
 });

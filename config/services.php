@@ -37,4 +37,13 @@ return [
         ],
     ],
 
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET', ''),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET', ''),
+        // Seconds. The buyer waits for these calls, so they are short; a retry repeats the idempotency key.
+        'connect_timeout' => 3,
+        'timeout' => 10,
+        'max_retries' => 1,
+    ],
+
 ];
