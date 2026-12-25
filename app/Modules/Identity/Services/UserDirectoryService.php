@@ -29,6 +29,10 @@ final readonly class UserDirectoryService implements UserDirectoryContract
         return $user !== null ? $this->toData($user) : null;
     }
 
+    /**
+     * @param  list<int>  $userIds
+     * @return array<int, UserDirectoryDTO>
+     */
     public function findMany(array $userIds): array
     {
         if ($userIds === []) {
@@ -59,7 +63,7 @@ final readonly class UserDirectoryService implements UserDirectoryContract
             name: $user->name,
             email: $user->email,
             emailVerified: $user->hasVerifiedEmail(),
-            roles: $user->roles->map(fn (UserRole $role): Role => $role->role)->values()->all(),
+            roles: array_values($user->roles->map(fn (UserRole $role): Role => $role->role)->all()),
         );
     }
 }

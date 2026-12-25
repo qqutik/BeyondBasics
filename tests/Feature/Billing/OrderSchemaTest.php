@@ -5,31 +5,8 @@ declare(strict_types=1);
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Models\Order;
-use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
 use Illuminate\Database\QueryException;
-
-/**
- * @param  array<string, mixed>  $attributes
- */
-function billingOrder(array $attributes = [], OrderStatusEnum $status = OrderStatusEnum::PENDING): Order
-{
-    $order = new Order(array_merge([
-        'provider' => PaymentProviderEnum::STRIPE,
-        'user_id' => User::factory()->create()->id,
-        'total' => 4498,
-        'subtotal' => 4998,
-        'discount' => 500,
-        'currency' => CurrencyEnum::USD,
-    ], $attributes));
-
-    // status and paid_at are not fillable: the checkout / webhook workflow assigns them explicitly.
-    $order->status = $status;
-    $order->paid_at = $status->wasPaid() ? now() : null;
-    $order->save();
-
-    return $order;
-}
 
 it('creates a pending order with a uuid and Money totals', function () {
     $order = billingOrder()->refresh();

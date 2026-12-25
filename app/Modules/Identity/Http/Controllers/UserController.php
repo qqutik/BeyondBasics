@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Modules\Identity\Http\Controllers;
 
-use App\Modules\Identity\DTO\User\UserProfileDTO;
 use App\Modules\Identity\Http\Requests\User\ProfileRequest;
 use App\Modules\Identity\Http\Resources\UserProfileResource;
 use App\Modules\Identity\Http\Resources\UserResource;
@@ -26,14 +25,10 @@ final class UserController
 
     public function profile(ProfileRequest $request): UserProfileResource
     {
+        /** @var User $user */
         $user = $request->user();
 
-        $this->userService->syncProfile(new UserProfileDTO(
-            $request->headline,
-            $request->bio,
-            $request->avatar_url,
-            $request->website_url,
-        ), $user);
+        $this->userService->syncProfile($request->toDTO(), $user);
 
         return new UserProfileResource($user->load('profile'));
     }

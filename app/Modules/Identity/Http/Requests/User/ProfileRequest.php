@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Identity\Http\Requests\User;
 
+use App\Modules\Identity\DTO\User\UserProfileDTO;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -28,8 +29,13 @@ final class ProfileRequest extends FormRequest
         ];
     }
 
-    public function password(): string
+    public function toDTO(): UserProfileDTO
     {
-        return $this->string('password')->toString();
+        return new UserProfileDTO(
+            headline: $this->string('headline')->toString(),
+            bio: $this->string('bio')->toString(),
+            avatarUrl: $this->filled('avatar_url') ? $this->string('avatar_url')->toString() : null,
+            websiteUrl: $this->filled('website_url') ? $this->string('website_url')->toString() : null,
+        );
     }
 }

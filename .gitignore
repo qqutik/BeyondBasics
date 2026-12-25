@@ -29,4 +29,5 @@ Thumbs.db
 # Local AI assistant instructions
 /CLAUDE.md
 /MODULES_PLAN.md
+/docs/
 /storage/framework/phpstan

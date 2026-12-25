@@ -12,14 +12,8 @@ use App\Modules\Identity\Enums\Role;
  */
 final class UserDirectoryDTO extends BaseDTO
 {
-
     /**
-     * @param int $id
-     * @param string $uuid
-     * @param string $name
-     * @param string $email
-     * @param bool $emailVerified
-     * @param array $roles
+     * @param  list<Role>  $roles
      */
     public function __construct(
         public readonly int $id,

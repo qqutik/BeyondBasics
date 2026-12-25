@@ -13,6 +13,10 @@ interface UserDirectoryContract
 
     public function findOneByUuid(string $uuid): ?UserDirectoryDTO;
 
+    /**
+     * @param  list<int>  $userIds
+     * @return array<int, UserDirectoryDTO> keyed by user id, missing users are skipped
+     */
     public function findMany(array $userIds): array;
 
     public function hasRole(int $userId, Role $role): bool;

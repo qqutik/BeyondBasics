@@ -22,7 +22,7 @@ final readonly class EmailVerificationService
      */
     public function verify(int $userId, string $hash): bool
     {
-        $user = $this->repository->findById($userId);
+        $user = $this->repository->findOneById($userId);
 
         if ($user === null || ! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
             return false;

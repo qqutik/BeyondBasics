@@ -31,9 +31,7 @@ Route::get('auth/email/verify/{id}/{hash}', [EmailVerificationController::class,
     ->whereNumber('id')
     ->name('verification.verify');
 
-Route::prefix('user')->middleware('auth:api')->group(function (): void {
-
+Route::middleware('auth:api')->group(function (): void {
     Route::get('me', [UserController::class, 'me']);
-    Route::put('profile', [UserController::class, 'profile'])->middleware('role:author');
-
+    Route::put('user/profile', [UserController::class, 'profile'])->middleware('role:author');
 });
