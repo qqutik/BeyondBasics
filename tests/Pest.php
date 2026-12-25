@@ -7,6 +7,9 @@ use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Enums\PaymentProviderEnum;
 use App\Modules\Billing\Models\Coupon;
 use App\Modules\Billing\Models\Order;
+use App\Modules\Billing\Models\OrderItem;
+use App\Modules\Catalog\Models\Course;
+use App\Modules\Catalog\Models\CourseVersion;
 use App\Modules\Identity\Enums\Role;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
@@ -149,4 +152,34 @@ function billingOrder(array $attributes = [], OrderStatusEnum $status = OrderSta
     $order->save();
 
     return $order;
+}
+
+/**
+ * A saved item of the order: a new course for 24.99 minus 2.50, split 80/20 unless told otherwise.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function billingOrderItem(Order $order, array $attributes = []): OrderItem
+{
+    $course = Course::query()->create([
+        'user_id' => User::factory()->create()->id,
+        'slug' => 'course-'.Str::lower(Str::random(12)),
+        'title' => 'Bought course',
+        'price' => 2499,
+        'currency' => $order->currency,
+    ]);
+
+    $version = new CourseVersion(['course_id' => $course->id, 'published_at' => now(), 'snapshot' => []]);
+    $version->version = 1;
+    $version->save();
+
+    return $order->items()->create(array_merge([
+        'course_id' => $course->id,
+        'course_version_id' => $version->id,
+        'author_id' => $course->user_id,
+        'price' => 2499,
+        'discount' => 250,
+        'author_share' => 1799,
+        'platform_fee' => 450,
+    ], $attributes));
 }

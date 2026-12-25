@@ -7,6 +7,7 @@ namespace App\Modules\Billing\Repositories;
 use App\Modules\Billing\DTO\Order\OrderFilterDTO;
 use App\Modules\Billing\Filters\Order\OrderFilters;
 use App\Modules\Billing\Models\Order;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final readonly class OrderRepository
@@ -31,6 +32,7 @@ final readonly class OrderRepository
     }
 
     /**
+     * One order with its items.
      * 404 when the order does not exist or belongs to another user (never reveals someone else's order).
      */
     public function findOneByUuid(string $uuid, int $userId): Order
@@ -38,6 +40,7 @@ final readonly class OrderRepository
         return Order::query()
             ->byUserId($userId)
             ->where('uuid', $uuid)
+            ->with(['items' => static fn (HasMany $query) => $query->orderBy('id')])
             ->firstOrFail();
     }
 }

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Models\Order;
+use App\Modules\Billing\Models\OrderItem;
+use App\Modules\Catalog\Models\Course;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 use function Pest\Laravel\getJson;
 
@@ -89,9 +92,13 @@ it('takes the page size limit from the config', function () {
     getJson('/api/orders?per_page=3', $headers)->assertUnprocessable()->assertJsonValidationErrors(['per_page']);
 });
 
-it('shows an own order without internal ids', function () {
+it('shows an own order with its items, without internal ids and platform fees', function () {
     [$buyer, $headers] = orderBuyer();
     $order = orderAt($buyer, '2026-12-01 10:00');
+    $courses = [
+        Course::query()->findOrFail(billingOrderItem($order)->course_id),
+        Course::query()->findOrFail(billingOrderItem($order)->course_id),
+    ];
 
     getJson('/api/orders/'.$order->uuid, $headers)
         ->assertOk()
@@ -105,7 +112,49 @@ it('shows an own order without internal ids', function () {
             'currency' => 'USD',
             'paid_at' => $order->paid_at?->toIso8601String(),
             'created_at' => $order->created_at->toIso8601String(),
+            'items' => array_map(static fn (Course $course): array => [
+                'course' => ['uuid' => $course->uuid, 'slug' => $course->slug, 'title' => 'Bought course'],
+                'price' => 2499,
+                'discount' => 250,
+            ], $courses),
         ]]);
+});
+
+it('keeps an item whose course was deleted from the catalog', function () {
+    [$buyer, $headers] = orderBuyer();
+    $order = orderAt($buyer, '2026-12-01 10:00');
+    Course::query()->findOrFail(billingOrderItem($order)->course_id)->delete();
+
+    getJson('/api/orders/'.$order->uuid, $headers)
+        ->assertOk()
+        ->assertJsonPath('data.items', [['course' => null, 'price' => 2499, 'discount' => 250]]);
+});
+
+it('loads the order page with the same number of queries for any number of items', function () {
+    [$buyer, $headers] = orderBuyer();
+    $small = orderAt($buyer, '2026-12-01 10:00');
+    billingOrderItem($small);
+    $large = orderAt($buyer, '2026-12-02 10:00');
+    array_map(static fn (): OrderItem => billingOrderItem($large), range(1, 3));
+
+    $countQueries = static function (Order $order) use ($headers): int {
+        // Both requests start without a cached user, otherwise only the first one would query it.
+        app('auth')->forgetGuards();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        getJson('/api/orders/'.$order->uuid, $headers)->assertOk();
+
+        return count(DB::getQueryLog());
+    };
+
+    expect($countQueries($large))->toBe($countQueries($small));
+});
+
+it('does not include items in the list', function () {
+    [$buyer, $headers] = orderBuyer();
+    billingOrderItem(orderAt($buyer, '2026-12-01 10:00'));
+
+    getJson('/api/orders', $headers)->assertOk()->assertJsonMissingPath('data.0.items');
 });
 
 it('returns no paid_at for an unpaid order', function () {

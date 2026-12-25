@@ -5,7 +5,7 @@ description: "Review a pull request, a branch or uncommitted changes in BeyondBa
 
 # PR review
 
-A read-only review of a change against `CLAUDE.md`, `RULES.md` and the step in `docs/tasks/<module>.md`.
+A read-only review of a change against `CLAUDE.md`, `RULES.md` and the step in `docs/tasks/<module>-plan.md`.
 It finds real problems. It does not fix them: the user decides what to do with the findings.
 
 ## 1. Get the change

@@ -125,12 +125,53 @@ it('lets many orders wait for their provider ids', function () {
     expect(Order::query()->whereNull('payment_id')->whereNull('checkout_id')->count())->toBe(2);
 });
 
-it('keeps the orders table reversible', function () {
+it('rejects negative item amounts', function (int $price, int $discount, int $authorShare, int $platformFee) {
+    billingOrderItem(billingOrder(), [
+        'price' => $price, 'discount' => $discount, 'author_share' => $authorShare, 'platform_fee' => $platformFee,
+    ]);
+})->with([
+    'price' => [-100, 0, -100, 0],
+    'discount' => [100, -100, 200, 0],
+    'author share' => [100, 0, -100, 200],
+    'platform fee' => [100, 0, 200, -100],
+])->throws(QueryException::class, 'order_items_amounts_non_negative');
+
+it('rejects item shares that do not add up to the paid amount', function () {
+    billingOrderItem(billingOrder(), ['price' => 1000, 'discount' => 0, 'author_share' => 800, 'platform_fee' => 199]);
+})->throws(QueryException::class, 'order_items_shares_match');
+
+it('rejects the same course twice in one order', function () {
+    $order = billingOrder();
+    $item = billingOrderItem($order);
+
+    billingOrderItem($order, ['course_id' => $item->course_id]);
+})->throws(QueryException::class, 'order_items_order_id_course_id_unique');
+
+it('allows the same course in different orders', function () {
+    $item = billingOrderItem(billingOrder());
+
+    $other = billingOrderItem(billingOrder(), ['course_id' => $item->course_id]);
+
+    expect($other->exists)->toBeTrue();
+});
+
+it('does not let a record used by an order item be hard-deleted', function (string $table, string $column) {
+    $item = billingOrderItem(billingOrder());
+
+    DB::table($table)->where('id', $item->getAttribute($column))->delete();
+})->with([
+    'order' => ['orders', 'order_id'],
+    'course version' => ['course_versions', 'course_version_id'],
+])->throws(QueryException::class, 'order_items_');
+
+it('keeps the billing tables reversible', function () {
     Artisan::call('migrate:rollback', ['--path' => 'app/Modules/Billing/Database/Migrations']);
 
-    expect(Schema::hasTable('orders'))->toBeFalse();
+    expect(Schema::hasTable('orders'))->toBeFalse()
+        ->and(Schema::hasTable('order_items'))->toBeFalse();
 
     Artisan::call('migrate', ['--path' => 'app/Modules/Billing/Database/Migrations']);
 
-    expect(Schema::hasTable('orders'))->toBeTrue();
+    expect(Schema::hasTable('orders'))->toBeTrue()
+        ->and(Schema::hasTable('order_items'))->toBeTrue();
 });

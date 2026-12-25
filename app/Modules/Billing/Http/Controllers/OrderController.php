@@ -21,7 +21,9 @@ final readonly class OrderController
 
     public function show(string $uuid): OrderResource
     {
-        return new OrderResource($this->service->findOneByUuid($uuid, $this->getUserId()));
+        $order = $this->service->findOneByUuid($uuid, $this->getUserId());
+
+        return (new OrderResource($order))->withCourses($this->service->getCourses($order));
     }
 
     /**

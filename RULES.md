@@ -152,6 +152,11 @@ Every external API (Stripe, later S3-compatible or video providers) is connected
 - Queries start with `Model::query()`. Relations a Resource needs are eager-loaded in the repository.
 - Comments are in English and explain **why**: a race, a DB constraint, a provider's quirk. Do not retell the code.
 - No commented-out code, empty methods or routes to unfinished actions.
+- **Balance between few files and small files.** Before creating a class, look for an existing one where the method logically belongs:
+  no service, DTO, resource or test file for a single small method. Split a class when it gets a second responsibility
+  or becomes hard to read (roughly 300 lines), not earlier.
+- **The same for DB columns and tables:** no column for a value that can be derived from others or that nothing reads yet.
+  Exceptions are amounts and other facts fixed at purchase time, and separate meanings are not packed into one column to save a column.
 - No abstraction "for later": an interface appears with a second implementation, a module border or an external API.
 
 ## 9. Tests
@@ -169,4 +174,4 @@ Every external API (Stripe, later S3-compatible or video providers) is connected
 - [ ] No imports of another module's internals; new tables have an owner module.
 - [ ] A new migration has a working `down()`; migrations that already ran are untouched.
 - [ ] No `env()` outside `config/`, no secrets in code, logs or tests.
-- [ ] The step in `docs/tasks/<module>.md` is updated.
+- [ ] The step is written into `docs/tasks/<module>-report.md`; the plan itself is not edited.
