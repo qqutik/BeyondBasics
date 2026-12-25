@@ -67,6 +67,26 @@ final readonly class WebhookService
     }
 
     /**
+     * Removes the content of the events that were processed before the retention period.
+     * An unprocessed event keeps it: it still has to be applied.
+     *
+     * @return int how many events were cleared
+     */
+    public function prunePayloads(): int
+    {
+        $processedBefore = now()->subDays(Config::integer('billing.retention.days'));
+        $batch = Config::integer('billing.retention.batch');
+        $total = 0;
+
+        do {
+            $cleared = $this->repository->clearPayloads($processedBefore, $batch);
+            $total += $cleared;
+        } while ($cleared === $batch);
+
+        return $total;
+    }
+
+    /**
      * Applies a stored event once. The changes and processed_at are saved in one transaction,
      * so a failure leaves the event unprocessed and the job can be repeated.
      */

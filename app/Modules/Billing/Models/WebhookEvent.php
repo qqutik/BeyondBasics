@@ -15,7 +15,7 @@ use Illuminate\Support\Carbon;
  * @property PaymentProviderEnum $provider
  * @property string $event_id Id of the event in the provider's system
  * @property string $type The provider's own name of the event
- * @property array<array-key, mixed> $payload The whole event as the provider sent it, may hold the buyer's personal data
+ * @property array<array-key, mixed> $payload The whole event as the provider sent it, may hold the buyer's personal data. Empty after the retention period
  * @property Carbon|null $processed_at null until the event has been applied
  * @property Carbon $created_at
  * @property Carbon $updated_at

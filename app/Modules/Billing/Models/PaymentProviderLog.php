@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * One outgoing call to a payment provider. Append-only: rows are never updated.
+ * One outgoing call to a payment provider. Append-only: rows are never updated, only deleted after the retention period.
  *
  * @property int $id
  * @property int $order_id

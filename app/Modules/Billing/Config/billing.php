@@ -49,4 +49,11 @@ return [
         // The same for ProcessRefundJob.
         'refund_stuck_minutes' => 30,
     ],
+
+    // billing:prune: payment_provider_logs are deleted, processed webhook_events lose their payload.
+    'retention' => [
+        'days' => 90,
+        // Rows per query.
+        'batch' => 1000,
+    ],
 ];

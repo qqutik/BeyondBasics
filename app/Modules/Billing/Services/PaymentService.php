@@ -17,6 +17,7 @@ use App\Modules\Billing\Sdk\DTO\RefundResponseDTO;
 use App\Modules\Billing\Sdk\PaymentGatewayFactory;
 use App\Modules\Billing\Sdk\PaymentGatewayInterface;
 use Closure;
+use Illuminate\Support\Facades\Config;
 
 /**
  * Outgoing calls to the order's payment provider, each written to payment_provider_logs.
@@ -81,6 +82,25 @@ final readonly class PaymentService
             static fn (PaymentGatewayInterface $gateway): RefundResponseDTO => $gateway->createRefund($requestDTO),
             requestDTO: $requestDTO,
         );
+    }
+
+    /**
+     * Deletes the logs that are older than the retention period.
+     *
+     * @return int how many were deleted
+     */
+    public function pruneLogs(): int
+    {
+        $createdBefore = now()->subDays(Config::integer('billing.retention.days'));
+        $batch = Config::integer('billing.retention.batch');
+        $total = 0;
+
+        do {
+            $deleted = $this->logRepository->destroyOlderThan($createdBefore, $batch);
+            $total += $deleted;
+        } while ($deleted === $batch);
+
+        return $total;
     }
 
     /**

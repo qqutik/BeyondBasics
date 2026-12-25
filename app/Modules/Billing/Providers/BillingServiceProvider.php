@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Providers;
 
+use App\Modules\Billing\Console\PruneProviderDataCommand;
 use App\Modules\Billing\Console\ReconcilePaymentsCommand;
 use App\Modules\Billing\Sdk\Stripe\StripeSdk;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -46,13 +47,14 @@ final class BillingServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ReconcilePaymentsCommand::class]);
+            $this->commands([ReconcilePaymentsCommand::class, PruneProviderDataCommand::class]);
         }
 
         // The lock expires after 30 minutes, not after a day: a killed run must not stop the next ones for long.
         // Two runs at once are harmless, they only ask the provider twice.
         $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
             $schedule->command(ReconcilePaymentsCommand::class)->everyFiveMinutes()->withoutOverlapping(30);
+            $schedule->command(PruneProviderDataCommand::class)->dailyAt('03:30')->withoutOverlapping(60);
         });
     }
 }

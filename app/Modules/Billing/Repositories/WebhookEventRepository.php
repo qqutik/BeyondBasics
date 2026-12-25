@@ -68,4 +68,19 @@ final readonly class WebhookEventRepository
         $webhookEvent->processed_at = now();
         $webhookEvent->save();
     }
+
+    /**
+     * Empties the payload, the row stays: its event_id is what stops a repeated delivery.
+     *
+     * @param  int  $limit  a batch: one huge UPDATE would keep its locks for too long
+     * @return int how many rows were changed, less than the limit when nothing is left
+     */
+    public function clearPayloads(CarbonInterface $processedBefore, int $limit): int
+    {
+        return WebhookEvent::query()
+            ->where('processed_at', '<', $processedBefore)
+            ->whereRaw("payload <> '[]'::jsonb")
+            ->limit($limit)
+            ->update(['payload' => '[]']);
+    }
 }
