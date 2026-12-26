@@ -20,6 +20,23 @@ final class CourseVersionRepository
             ->first();
     }
 
+    /**
+     * Postgres picks the lesson out of the snapshot: the texts of the whole course are not loaded for one of them.
+     */
+    public function findLessonBody(int $courseId, int $versionId, int $lessonId): ?string
+    {
+        $body = CourseVersion::query()
+            ->where('course_id', $courseId)
+            ->whereKey($versionId)
+            ->selectRaw("jsonb_path_query_first(snapshot, ?::jsonpath, jsonb_build_object('id', ?::bigint)) #>> '{}' as body", [
+                '$.sections[*].lessons[*] ? (@.id == $id).body',
+                $lessonId,
+            ])
+            ->value('body');
+
+        return is_string($body) ? $body : null;
+    }
+
     private function getNextVersionNumber(Course $course): int
     {
         $max = $course->versions()->max('version');

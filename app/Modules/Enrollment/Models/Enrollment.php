@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Enrollment\Models;
 
+use App\Modules\Catalog\DTO\Course\CourseStructureLessonDTO;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -30,6 +31,24 @@ use Illuminate\Support\Carbon;
 #[Hidden(['id', 'user_id', 'order_item_id'])]
 final class Enrollment extends Model
 {
+    /**
+     * When a delayed lesson opens for this student, also when that is already in the past.
+     * null when there is no delay. A preview never has one: it is open even without an enrollment.
+     */
+    public function lessonUnlocksAt(CourseStructureLessonDTO $lessonDTO): ?Carbon
+    {
+        return $lessonDTO->isPreview || $lessonDTO->unlockAfterDays === null
+            ? null
+            : $this->enrolled_at->copy()->addDays($lessonDTO->unlockAfterDays);
+    }
+
+    public function isLessonUnlocked(CourseStructureLessonDTO $lessonDTO): bool
+    {
+        $unlocksAt = $this->lessonUnlocksAt($lessonDTO);
+
+        return $unlocksAt === null || $unlocksAt->lessThanOrEqualTo(now());
+    }
+
     /**
      * @return array<string, string>
      */

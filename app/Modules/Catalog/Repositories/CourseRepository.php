@@ -75,6 +75,15 @@ final class CourseRepository
         return Course::query()->whereKey($ids)->get();
     }
 
+    /**
+     * @param  list<int>  $ids
+     * @return Collection<int, Course>
+     */
+    public function findManyByIdsWithDeleted(array $ids): Collection
+    {
+        return Course::withTrashed()->whereKey($ids)->get();
+    }
+
     public function slugExists(string $slug): bool
     {
         return Course::withTrashed()->where('slug', $slug)->exists();

@@ -4,13 +4,31 @@ declare(strict_types=1);
 
 namespace App\Modules\Enrollment\Repositories;
 
+use App\Modules\Enrollment\DTO\Enrollment\EnrollmentFilterDTO;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use App\Modules\Enrollment\Models\Enrollment;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 final readonly class EnrollmentRepository
 {
+    /**
+     * Enrollments that give access now, newest first.
+     *
+     * @return LengthAwarePaginator<int, Enrollment>
+     */
+    public function findAllActive(int $userId, EnrollmentFilterDTO $filterDTO): LengthAwarePaginator
+    {
+        return Enrollment::query()
+            ->where('user_id', $userId)
+            ->whereNull('revoked_at')
+            ->orderByDesc('enrolled_at')
+            ->orderByDesc('id')
+            ->paginate($filterDTO->perPage)
+            ->withQueryString();
+    }
+
     /**
      * The enrollment that gives access now, null when there is none or it was revoked.
      */

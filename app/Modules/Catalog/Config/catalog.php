@@ -13,6 +13,8 @@ return [
     // public catalog list (GET /api/courses), seconds; flushed on approve / archive / edit / delete anyway
     'cache' => [
         'ttl' => 300,
+        // structure of a published version, seconds; never flushed: a version does not change
+        'structure_ttl' => 86400,
     ],
 
     'categories' => [

@@ -34,6 +34,14 @@ interface CourseDirectoryContract
     public function findMany(array $courseIds): array;
 
     /**
+     * Same as findMany(), but deleted courses are found too: they stay in the lists of their students.
+     *
+     * @param  list<int>  $courseIds
+     * @return array<int, CourseDirectoryDTO> keyed by course id
+     */
+    public function findManyWithDeleted(array $courseIds): array;
+
+    /**
      * Current price in minor units. null when the course does not exist.
      * Whether the course can be bought at all is a separate question: check findOneById()->isPublished().
      */
@@ -43,6 +51,13 @@ interface CourseDirectoryContract
      * Structure of a published version (the snapshot a student bought).
      * Works even after the course was deleted or edited: the snapshot never changes.
      * null when the version does not exist or belongs to another course.
+     * Cached and without the texts of the lessons, so it is cheap to call on every request: see getLessonBody().
      */
     public function getPublishedStructure(int $courseId, int $versionId): ?CourseStructureDTO;
+
+    /**
+     * The text of one lesson of a published version. Whether the student may read it is up to the caller.
+     * null when the lesson has no text, or there is no such lesson in the version, or no such version of the course.
+     */
+    public function getLessonBody(int $courseId, int $versionId, int $lessonId): ?string;
 }

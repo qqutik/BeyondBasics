@@ -22,6 +22,8 @@ final class EnrollmentServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->mergeConfigFrom(__DIR__.'/../Config/enrollment.php', 'enrollment');
+
         $this->app->bind(EnrollmentContract::class, EnrollmentService::class);
     }
 
