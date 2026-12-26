@@ -6,8 +6,10 @@ namespace App\Modules\Enrollment\Providers;
 
 use App\Modules\Billing\Events\OrderPaidEvent;
 use App\Modules\Billing\Events\OrderRefundedEvent;
+use App\Modules\Enrollment\Contracts\EnrollmentContract;
 use App\Modules\Enrollment\Listeners\GrantAccessListener;
 use App\Modules\Enrollment\Listeners\RevokeAccessListener;
+use App\Modules\Enrollment\Services\EnrollmentService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,6 +20,11 @@ use Illuminate\Support\ServiceProvider;
 
 final class EnrollmentServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bind(EnrollmentContract::class, EnrollmentService::class);
+    }
+
     public function boot(): void
     {
         RateLimiter::for('enroll', static fn (Request $request): Limit => Limit::perMinute(10)

@@ -15,19 +15,10 @@ use App\Modules\Enrollment\Listeners\RevokeAccessListener;
 use App\Modules\Enrollment\Models\Enrollment;
 use App\Modules\Identity\Models\User;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 use function Pest\Laravel\postJson;
-
-/**
- * The jobs go to the jobs table, like outside the tests, and wait there for a worker.
- */
-function useRealTransactionalQueue(): void
-{
-    config(['queue.connections.transactional.driver' => 'database']);
-}
 
 /**
  * @return list<string> classes of the listeners waiting in the jobs table
@@ -103,12 +94,6 @@ function failOnProcessedWebhook(): void
 function useUpCouponMeanwhile(): void
 {
     Order::updated(static fn () => Coupon::query()->update(['used_count' => 1]));
-}
-
-function runWorker(): void
-{
-    // The usual worker of the default connection: it reads the same table and queue.
-    Artisan::call('queue:work', ['connection' => 'database', '--stop-when-empty' => true]);
 }
 
 it('keeps the job of the listener when the process dies right after the commit', function (Closure $changeOrder, OrderStatusEnum $statusEnum, string $listener) {

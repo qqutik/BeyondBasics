@@ -6,6 +6,7 @@ namespace App\Modules\Enrollment\Services;
 
 use App\Modules\Billing\DTO\Order\OrderPaidItemDTO;
 use App\Modules\Catalog\Contracts\CourseDirectoryContract;
+use App\Modules\Enrollment\Contracts\EnrollmentContract;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use App\Modules\Enrollment\Events\EnrollmentCreatedEvent;
 use App\Modules\Enrollment\Events\EnrollmentRevokedEvent;
@@ -22,14 +23,24 @@ use Throwable;
  * Payments and refunds come through a queue: repeated, late and in any order.
  * Whatever the order, a refunded item never leaves the course open and a paid one is never lost.
  */
-final readonly class EnrollmentService
+final readonly class EnrollmentService implements EnrollmentContract
 {
     private const int MAX_ATTEMPTS = 3;
 
     public function __construct(
         private EnrollmentRepository $repository,
-        private CourseDirectoryContract $courseDirectory,
+        private CourseDirectoryContract $courseDirectoryContract,
     ) {}
+
+    public function hasAccess(int $userId, int $courseId): bool
+    {
+        return $this->hasAccessToAny($userId, [$courseId]);
+    }
+
+    public function hasAccessToAny(int $userId, array $courseIds): bool
+    {
+        return $this->repository->hasActiveAny($userId, $courseIds);
+    }
 
     /**
      * Enrolls the student in a free course. A student who already has access, bought or free, gets the enrollment
@@ -42,7 +53,7 @@ final readonly class EnrollmentService
      */
     public function enroll(int $userId, string $courseUuid): ?Enrollment
     {
-        $courseId = $this->courseDirectory->findIdByUuid($courseUuid);
+        $courseId = $this->courseDirectoryContract->findIdByUuid($courseUuid);
 
         if ($courseId === null) {
             return null;
@@ -54,7 +65,7 @@ final readonly class EnrollmentService
             return $active;
         }
 
-        $courseDTO = $this->courseDirectory->findOneById($courseId);
+        $courseDTO = $this->courseDirectoryContract->findOneById($courseId);
 
         if ($courseDTO === null || ! $courseDTO->isPublished() || $courseDTO->publishedVersionId === null) {
             return null;

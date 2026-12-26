@@ -24,6 +24,7 @@ use App\Shared\Enums\CurrencyEnum;
 use Illuminate\Concurrency\ProcessDriver;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -352,6 +353,20 @@ function sumOfParallelRuns(int $workers, Closure $task): int
     }
 
     return array_sum(array_filter($results, is_int(...)));
+}
+
+/**
+ * The jobs go to the jobs table, like outside the tests, and wait there for a worker.
+ */
+function useRealTransactionalQueue(): void
+{
+    config(['queue.connections.transactional.driver' => 'database']);
+}
+
+function runWorker(): void
+{
+    // The usual worker of the default connection: it reads the same table and queue.
+    Artisan::call('queue:work', ['connection' => 'database', '--stop-when-empty' => true]);
 }
 
 /**

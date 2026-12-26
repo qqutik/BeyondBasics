@@ -21,6 +21,7 @@ use App\Modules\Billing\Sdk\DTO\CheckoutLineItemDTO;
 use App\Modules\Billing\Sdk\DTO\CheckoutSessionRequestDTO;
 use App\Modules\Catalog\Contracts\CourseDirectoryContract;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
+use App\Modules\Enrollment\Contracts\EnrollmentContract;
 use App\Shared\ValueObjects\Money;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Config;
@@ -38,6 +39,7 @@ final readonly class CheckoutService
 
     public function __construct(
         private CourseDirectoryContract $courseDirectoryContract,
+        private EnrollmentContract $enrollmentContract,
         private CouponService $couponService,
         private OrderPricingService $orderPricingService,
         private OrderService $orderService,
@@ -338,12 +340,19 @@ final readonly class CheckoutService
     }
 
     /**
+     * Both checks are needed. The orders know about a payment at once, while the access is given through a queue.
+     * The access also covers a course the student enrolled in while it was free.
+     *
      * @param  list<int>  $courseIds
      */
     private function assertNotBought(int $userId, array $courseIds): void
     {
         if ($this->orderRepository->hasBoughtAny($userId, $courseIds)) {
             $this->refuse('You have already bought one of these courses.');
+        }
+
+        if ($this->enrollmentContract->hasAccessToAny($userId, $courseIds)) {
+            $this->refuse('You already have access to one of these courses.');
         }
     }
 

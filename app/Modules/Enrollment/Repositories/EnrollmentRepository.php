@@ -28,6 +28,18 @@ final readonly class EnrollmentRepository
     }
 
     /**
+     * @param  list<int>  $courseIds
+     */
+    public function hasActiveAny(int $userId, array $courseIds): bool
+    {
+        return Enrollment::query()
+            ->where('user_id', $userId)
+            ->whereIn('course_id', $courseIds)
+            ->whereNull('revoked_at')
+            ->exists();
+    }
+
+    /**
      * The enrollment of the order item, active or revoked, locked until the end of the transaction. Call it inside one.
      */
     public function findOneByOrderItemIdForUpdate(int $orderItemId): ?Enrollment

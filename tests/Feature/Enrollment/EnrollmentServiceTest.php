@@ -10,6 +10,7 @@ use App\Modules\Billing\Events\OrderPaidEvent;
 use App\Modules\Billing\Events\OrderRefundedEvent;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\OrderItem;
+use App\Modules\Enrollment\Contracts\EnrollmentContract;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use App\Modules\Enrollment\Events\EnrollmentCreatedEvent;
 use App\Modules\Enrollment\Events\EnrollmentRevokedEvent;
@@ -265,3 +266,18 @@ it('queues the listener with growing delays, within the reservation time of the 
     'payment' => [GrantAccessListener::class, announcePayment(...)],
     'refund' => [RevokeAccessListener::class, announceRefund(...)],
 ]);
+
+it('tells other modules who has access now', function () {
+    $free = enrollment();
+    $userId = $free->user_id;
+    $revoked = enrollment(['user_id' => $userId], isRevoked: true);
+    $foreign = enrollment();
+    $contract = app(EnrollmentContract::class);
+
+    expect($contract->hasAccess($userId, $free->course_id))->toBeTrue()
+        ->and($contract->hasAccess($userId, $revoked->course_id))->toBeFalse()
+        ->and($contract->hasAccess($userId, $foreign->course_id))->toBeFalse()
+        ->and($contract->hasAccessToAny($userId, [$revoked->course_id, $free->course_id]))->toBeTrue()
+        ->and($contract->hasAccessToAny($userId, [$revoked->course_id, $foreign->course_id]))->toBeFalse()
+        ->and($contract->hasAccessToAny($userId, []))->toBeFalse();
+});
