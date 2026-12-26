@@ -46,6 +46,16 @@ final readonly class EnrollmentRepository
     }
 
     /**
+     * The same enrollment, locked against another completion and a refund. Call it inside a transaction.
+     * NO KEY, unlike lockForUpdate(): the first insert of a progress row takes a share lock of its enrollment for the FK,
+     * and together with this lock and the completion of the same lesson that would be a deadlock.
+     */
+    public function findOneActiveForCompletion(int $userId, int $courseId): ?Enrollment
+    {
+        return $this->activeQuery($userId, $courseId)->lock('for no key update')->first();
+    }
+
+    /**
      * @param  list<int>  $courseIds
      */
     public function hasActiveAny(int $userId, array $courseIds): bool
@@ -90,6 +100,12 @@ final readonly class EnrollmentRepository
             'course_version_id' => $courseVersionId,
             'enrolled_at' => $enrollment->enrolled_at->min($paidAt),
         ]);
+    }
+
+    public function complete(Enrollment $enrollment): void
+    {
+        $enrollment->completed_at = now();
+        $enrollment->save();
     }
 
     /**

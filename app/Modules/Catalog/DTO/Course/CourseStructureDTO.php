@@ -57,6 +57,22 @@ final class CourseStructureDTO extends BaseDTO
         return null;
     }
 
+    /**
+     * @return list<int>
+     */
+    public function lessonIds(): array
+    {
+        $ids = [];
+
+        foreach ($this->sections as $section) {
+            foreach ($section->lessons as $lesson) {
+                $ids[] = $lesson->id;
+            }
+        }
+
+        return $ids;
+    }
+
     public function totalDurationSec(): int
     {
         $total = 0;

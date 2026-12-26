@@ -32,6 +32,10 @@ final class EnrollmentServiceProvider extends ServiceProvider
         RateLimiter::for('enroll', static fn (Request $request): Limit => Limit::perMinute(10)
             ->by('enroll|'.(Auth::id() ?? $request->ip())));
 
+        // The player reports every 10-15 seconds, this leaves room for a second tab.
+        RateLimiter::for('lesson-progress', static fn (Request $request): Limit => Limit::perMinute(30)
+            ->by('lesson-progress|'.(Auth::id() ?? $request->ip())));
+
         Route::middleware('api')
             ->prefix('api')
             ->group(__DIR__.'/../Routes/api.php');

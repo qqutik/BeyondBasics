@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $order_item_id Billing order item, null for a free enrollment
  * @property Carbon $enrolled_at Lessons with a delay open counting from here
  * @property Carbon|null $revoked_at null while the student has access
+ * @property Carbon|null $completed_at When every lesson of the version was completed, never reset
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */
@@ -58,6 +59,7 @@ final class Enrollment extends Model
             'source' => EnrollmentSourceEnum::class,
             'enrolled_at' => 'datetime',
             'revoked_at' => 'datetime',
+            'completed_at' => 'datetime',
         ];
     }
 }

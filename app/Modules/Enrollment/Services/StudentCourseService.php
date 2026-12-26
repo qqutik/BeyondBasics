@@ -7,6 +7,7 @@ namespace App\Modules\Enrollment\Services;
 use App\Modules\Catalog\Contracts\CourseDirectoryContract;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
 use App\Modules\Catalog\DTO\Course\CourseStructureDTO;
+use App\Modules\Catalog\DTO\Course\CourseStructureLessonDTO;
 use App\Modules\Enrollment\DTO\Enrollment\EnrollmentFilterDTO;
 use App\Modules\Enrollment\DTO\Lesson\StudentLessonDTO;
 use App\Modules\Enrollment\Exceptions\LessonLockedException;
@@ -74,6 +75,25 @@ final readonly class StudentCourseService
             return null;
         }
 
+        $lessonDTO = $this->findOpenLesson($enrollment, $lessonId);
+
+        if ($lessonDTO === null) {
+            return null;
+        }
+
+        return new StudentLessonDTO(
+            lesson: $lessonDTO,
+            body: $this->courseDirectoryContract->getLessonBody($enrollment->course_id, $enrollment->course_version_id, $lessonId),
+        );
+    }
+
+    /**
+     * null when the lesson is not in the student's version.
+     *
+     * @throws LessonLockedException when the lesson opens later
+     */
+    public function findOpenLesson(Enrollment $enrollment, int $lessonId): ?CourseStructureLessonDTO
+    {
         $lessonDTO = $this->getStructure($enrollment)->findLesson($lessonId);
 
         if ($lessonDTO === null) {
@@ -86,9 +106,6 @@ final readonly class StudentCourseService
             throw new LessonLockedException($unlocksAt);
         }
 
-        return new StudentLessonDTO(
-            lesson: $lessonDTO,
-            body: $this->courseDirectoryContract->getLessonBody($enrollment->course_id, $enrollment->course_version_id, $lessonId),
-        );
+        return $lessonDTO;
     }
 }
