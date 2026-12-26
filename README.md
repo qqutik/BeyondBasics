@@ -1,58 +1,128 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# BeyondBasics
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+[![CI](https://github.com/qqutik/BeyondBasics/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/qqutik/BeyondBasics/actions/workflows/ci.yml)
 
-## About Laravel
+Backend of an online course marketplace. Authors create and publish courses, students buy them or enroll in free ones,
+and the platform keeps a fee from every sale. Payments go through Stripe.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+The project is a JSON API built with Laravel as a modular monolith.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Tech stack
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP 8.4, Laravel 13
+- PostgreSQL 17
+- JWT authentication
+- Stripe
+- Pest, Larastan, Pint
 
-## Learning Laravel
+## Requirements
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- PHP 8.4 with the `pdo_pgsql` extension
+- Composer
+- PostgreSQL 17
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Installation
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+1. Clone the repository and install the dependencies:
 
-## Agentic Development
+   ```bash
+   git clone https://github.com/qqutik/BeyondBasics.git
+   cd BeyondBasics
+   composer install
+   ```
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+2. Create the settings file and the keys:
+
+   ```bash
+   cp .env.example .env
+   php artisan key:generate
+   php artisan jwt:secret --force
+   ```
+
+3. Create the database and set `DB_USERNAME` and `DB_PASSWORD` in `.env`:
+
+   ```bash
+   createdb beyond_basics
+   ```
+
+4. Create the tables and, if you want, fill the catalog with demo courses:
+
+   ```bash
+   php artisan migrate
+   php artisan db:seed --class=CatalogDemoSeeder
+   ```
+
+   The demo author is `author@beyondbasics.test` with the password `password`.
+
+## Running
+
+Run each command in its own terminal:
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+php artisan serve           # the API at http://localhost:8000/api
+php artisan queue:work      # background jobs: payments, refunds, access to courses
+php artisan schedule:work   # scheduled commands
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Emails are written to `storage/logs/laravel.log` by default.
 
-## Contributing
+### Stripe
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Payments need test mode keys from the Stripe dashboard. Put the secret key into `STRIPE_SECRET` in `.env`,
+then forward the webhooks with the [Stripe CLI](https://docs.stripe.com/stripe-cli):
 
-## Code of Conduct
+```bash
+stripe listen --forward-to localhost:8000/api/webhooks/stripe
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Put the signing secret it prints into `STRIPE_WEBHOOK_SECRET`.
 
-## Security Vulnerabilities
+## Usage
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Register or log in to get an access token, then send it with every request:
 
-## License
+```bash
+curl -X POST http://localhost:8000/api/auth/login \
+  -H "Accept: application/json" \
+  -d "email=author@beyondbasics.test" -d "password=password"
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+curl http://localhost:8000/api/me \
+  -H "Accept: application/json" \
+  -H "Authorization: Bearer <access_token>"
+```
+
+List all endpoints:
+
+```bash
+php artisan route:list --path=api
+```
+
+## Project structure
+
+```
+app/
+├── Modules/
+│   ├── Identity/     users, authentication, roles
+│   ├── Catalog/      categories, courses, lessons
+│   ├── Billing/      checkout, orders, coupons, refunds
+│   └── Enrollment/   students' access to courses
+└── Shared/           code used by all modules, such as Money
+```
+
+Each module owns its tables, routes and business logic. Modules talk to each other only through contracts and events.
+Code conventions are described in [RULES.md](RULES.md).
+
+## Tests
+
+The tests need a separate database:
+
+```bash
+createdb beyond_basics_test
+```
+
+```bash
+vendor/bin/pest --parallel   # tests
+composer analyse             # static analysis
+composer lint                # code style
+composer check               # everything at once, without changing files
+```
