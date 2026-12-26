@@ -21,7 +21,7 @@ use App\Shared\Enums\CurrencyEnum;
 use function Pest\Laravel\getJson;
 
 /**
- * A course in the given status with a small curriculum (1 section, 2 lessons); published ones get a version.
+ * A course in the given status with a small curriculum (1 section, 2 lessons); published ones get a version of it.
  *
  * @param  array<string, mixed>  $attributes
  */
@@ -40,6 +40,7 @@ function catalogCourse(string $slug, CourseStatusEnum $status = CourseStatusEnum
     ]);
 
     $section = Section::query()->create(['course_id' => $course->id, 'title' => 'Intro', 'position' => 1]);
+    $lessons = [];
 
     foreach ([
         ['type' => LessonTypeEnum::VIDEO, 'title' => 'Welcome', 'body' => 'SECRET BODY', 'media_id' => 55, 'duration_sec' => 120, 'is_preview' => true],
@@ -49,10 +50,14 @@ function catalogCourse(string $slug, CourseStatusEnum $status = CourseStatusEnum
         $lesson->section_id = $section->id;
         $lesson->position = $index + 1;
         $lesson->save();
+        $lessons[] = ['id' => $lesson->id, 'position' => $lesson->position, ...$data];
     }
 
     if ($status === CourseStatusEnum::PUBLISHED) {
-        $version = new CourseVersion(['course_id' => $course->id, 'published_at' => now(), 'snapshot' => []]);
+        $version = new CourseVersion(['course_id' => $course->id, 'published_at' => now(), 'snapshot' => [
+            'title' => $course->title,
+            'sections' => [['id' => $section->id, 'position' => 1, 'title' => 'Intro', 'lessons' => $lessons]],
+        ]]);
         $version->version = 1;
         $version->save();
 
@@ -129,15 +134,43 @@ it('shows a course page with the curriculum but without lesson content', functio
         ->and($response->json('data.sections.0.lessons.0'))->not->toHaveKeys(['body', 'media_id']);
 });
 
-it('shows curriculum changes of a published course right away', function () {
+it('shows the curriculum of the version on sale, not the edits made after it was published', function () {
     $course = catalogCourse('live-edit');
     $section = $course->sections()->firstOrFail();
-    $lesson = new Lesson(['type' => LessonTypeEnum::TEXT, 'title' => 'Brand new', 'body' => 'x']);
+    $section->update(['title' => 'Renamed section']);
+    $section->lessons()->where('title', 'Welcome')->delete();
+    $lesson = new Lesson(['type' => LessonTypeEnum::TEXT, 'title' => 'Not moderated', 'body' => 'x']);
     $lesson->section_id = $section->id;
     $lesson->position = 3;
     $lesson->save();
 
-    getJson('/api/courses/live-edit')->assertOk()->assertJsonPath('data.sections.0.lessons.2.title', 'Brand new');
+    $response = getJson('/api/courses/live-edit')->assertOk()->assertJsonPath('data.sections.0.title', 'Intro');
+
+    expect($response->json('data.sections.0.lessons.*.title'))->toBe(['Welcome', 'Setup']);
+});
+
+it('shows the new curriculum once the next version is approved', function () {
+    $category = Category::query()->create(['name' => 'PHP', 'slug' => 'php-republish', 'position' => 1, 'is_active' => true]);
+    $course = catalogCourse('next-version', attributes: ['category_id' => $category->id]);
+    $course->sections()->firstOrFail()->update(['title' => 'Second edition']);
+    $statuses = app(CourseStatusService::class);
+
+    $statuses->archive($course);
+    $statuses->restore($course);
+    $statuses->submit($course);
+    $statuses->approve($course, User::factory()->create()->id);
+
+    getJson('/api/courses/next-version')->assertOk()->assertJsonPath('data.sections.0.title', 'Second edition');
+});
+
+it('shows the current title and description of a published course', function () {
+    $course = catalogCourse('renamed');
+    $course->update(['title' => 'New title', 'description' => 'New description']);
+
+    getJson('/api/courses/renamed')
+        ->assertOk()
+        ->assertJsonPath('data.title', 'New title')
+        ->assertJsonPath('data.description', 'New description');
 });
 
 it('returns 404 for a course that is not published', function () {

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Catalog\Services\Catalog;
 
+use App\Modules\Catalog\Contracts\CourseDirectoryContract;
 use App\Modules\Catalog\DTO\Course\CourseFilterDTO;
+use App\Modules\Catalog\DTO\Course\CourseStructureDTO;
 use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Repositories\CourseRepository;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -23,7 +25,10 @@ final readonly class CatalogService
      */
     private const string CACHE_VERSION_KEY = 'catalog:version';
 
-    public function __construct(private CourseRepository $repository) {}
+    public function __construct(
+        private CourseRepository $repository,
+        private CourseDirectoryContract $courseDirectoryContract,
+    ) {}
 
     /**
      * Cached per filters + page for catalog.cache.ttl seconds.
@@ -45,6 +50,16 @@ final readonly class CatalogService
     public function findOneBySlug(string $slug): ?Course
     {
         return $this->repository->findPublishedBySlug($slug);
+    }
+
+    /**
+     * What a student gets by enrolling now: the version on sale, not the lessons the author is editing.
+     */
+    public function getStructure(Course $course): ?CourseStructureDTO
+    {
+        return $course->published_version_id !== null
+            ? $this->courseDirectoryContract->getPublishedStructure($course->id, $course->published_version_id)
+            : null;
     }
 
     /**

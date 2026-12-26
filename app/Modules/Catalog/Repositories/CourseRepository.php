@@ -45,15 +45,11 @@ final class CourseRepository
             ->withQueryString();
     }
 
-    /**
-     * A course on sale by slug, with its current sections and lessons (both relations are ordered by position).
-     */
     public function findPublishedBySlug(string $slug): ?Course
     {
         return Course::query()
             ->published()
             ->where('slug', $slug)
-            ->with('sections.lessons')
             ->first();
     }
 
