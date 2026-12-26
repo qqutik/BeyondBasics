@@ -324,13 +324,13 @@ function sumOfParallelRuns(int $workers, Closure $task): int
         config(['database.connections.pgsql.database' => $database]);
         DB::purge('pgsql');
 
-        // Barrier: every worker holds the same shared lock and waits until all of them do.
-        DB::select('SELECT pg_advisory_lock_shared(4242)');
+        // Barrier: every worker counts itself and waits until all of them have. A sequence never goes down,
+        // unlike a lock, which a fast worker gives back on exit before a slow one has seen it.
+        DB::select("SELECT nextval('test_barrier')");
         $deadline = microtime(true) + 30;
 
         do {
-            $ready = DB::scalar("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 4242
-                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())");
+            $ready = DB::scalar('SELECT last_value FROM test_barrier');
 
             if (microtime(true) > $deadline) {
                 throw new RuntimeException('Not all workers have started.');
@@ -340,7 +340,14 @@ function sumOfParallelRuns(int $workers, Closure $task): int
         return $task();
     };
 
-    $results = app(ProcessDriver::class)->run(array_fill(0, $workers, $worker));
+    DB::statement('DROP SEQUENCE IF EXISTS test_barrier');
+    DB::statement('CREATE SEQUENCE test_barrier');
+
+    try {
+        $results = app(ProcessDriver::class)->run(array_fill(0, $workers, $worker));
+    } finally {
+        DB::statement('DROP SEQUENCE test_barrier');
+    }
 
     return array_sum(array_filter($results, is_int(...)));
 }
