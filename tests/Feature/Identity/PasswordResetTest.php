@@ -12,7 +12,7 @@ use function Pest\Laravel\postJson;
 
 it('sends a reset link to the frontend and resets the password with the token', function () {
     Notification::fake();
-    config(['identity.frontend_url' => 'https://app.example.com']);
+    config(['app.frontend_url' => 'https://app.example.com']);
     $user = User::factory()->create();
 
     postJson('/api/auth/forgot-password', ['email' => $user->email])->assertOk();

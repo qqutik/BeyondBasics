@@ -313,7 +313,7 @@ final readonly class CheckoutService
 
     private function getReturnUrl(string $pathKey, Order $order): string
     {
-        return rtrim(Config::string('identity.frontend_url'), '/')
+        return rtrim(Config::string('app.frontend_url'), '/')
             .str_replace('{uuid}', $order->uuid, Config::string("billing.checkout.{$pathKey}"));
     }
 

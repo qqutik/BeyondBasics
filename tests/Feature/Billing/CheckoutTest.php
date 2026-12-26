@@ -48,7 +48,7 @@ it('requires a login', function () {
 
 it('creates a pending order with its items and returns the payment page', function () {
     freezeSecond();
-    config(['identity.frontend_url' => 'https://front.test/']);
+    config(['app.frontend_url' => 'https://front.test/']);
     $gateway = fakePaymentGateway();
     $buyer = User::factory()->create();
     $first = sellableCourse(['title' => 'PHP', 'price' => 1999]);

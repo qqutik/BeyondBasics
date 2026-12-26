@@ -47,7 +47,7 @@ final class IdentityServiceProvider extends ServiceProvider
         // The API has no reset page: the link in the email points to the frontend,
         // which then calls POST /api/auth/reset-password with the token.
         ResetPassword::createUrlUsing(static function (mixed $user, string $token): string {
-            $frontend = config('identity.frontend_url');
+            $frontend = config('app.frontend_url');
 
             return rtrim(is_string($frontend) ? $frontend : '', '/').'/reset-password?'.http_build_query([
                 'token' => $token,

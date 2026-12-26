@@ -17,16 +17,4 @@ return [
 
     'refresh_token_ttl_days' => (int) env('REFRESH_TOKEN_TTL_DAYS', 30),
 
-    /*
-    |--------------------------------------------------------------------------
-    | Frontend URL
-    |--------------------------------------------------------------------------
-    |
-    | Base URL of the client app. Password reset links point there
-    | (FRONTEND_URL/reset-password?token=...&email=...).
-    |
-    */
-
-    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
-
 ];
