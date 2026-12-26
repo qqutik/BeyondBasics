@@ -6,13 +6,18 @@ namespace App\Modules\Enrollment\Listeners;
 
 use App\Modules\Billing\Events\OrderRefundedEvent;
 use App\Modules\Enrollment\Services\EnrollmentService;
-use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
+use Illuminate\Contracts\Queue\ShouldQueue;
 
 /**
  * Closes the courses given back by a refund, other courses of the order stay open. Safe to run twice.
  */
-final class RevokeAccessListener implements ShouldQueueAfterCommit
+final class RevokeAccessListener implements ShouldQueue
 {
+    // The job is saved together with the order: a crash right after the commit does not lose it.
+    public string $connection = 'transactional';
+
+    public bool $afterCommit = false;
+
     public int $tries = 5;
 
     /** @var list<int> seconds */

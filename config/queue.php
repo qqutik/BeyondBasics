@@ -46,6 +46,18 @@ return [
             'after_commit' => false,
         ],
 
+        // Listeners of events that must not be lost (RULES.md, section 5). Their job is written by the transaction
+        // that dispatches the event, so both are saved or none. This needs the database connection of the models
+        // and no after_commit. Only the tests change the driver, to sync.
+        'transactional' => [
+            'driver' => env('TRANSACTIONAL_QUEUE_DRIVER', 'database'),
+            'connection' => null,
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => env('DB_QUEUE', 'default'),
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            'after_commit' => false,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),

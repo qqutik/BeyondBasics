@@ -112,6 +112,14 @@ Every filter of a list is a separate class. Reference: `app/Modules/Billing/Filt
 ## 5. Events, listeners, jobs
 
 - An event is `final readonly`, implements `ShouldDispatchAfterCommit` and carries ids, scalars or DTOs, never Eloquent models.
+- **Exception: an event that must not be lost** (money, access, data removal), such as `OrderPaidEvent`. After the commit it lives
+  only in memory, and a crash at that moment loses it for good. So it does **not** implement `ShouldDispatchAfterCommit`
+  and is dispatched inside the transaction of the change. Every listener of it:
+  - implements `ShouldQueue` (not `ShouldQueueAfterCommit`) with `$connection = 'transactional'` and `$afterCommit = false`:
+    its job is a row in `jobs`, saved or rolled back together with the change;
+  - is never synchronous and never on another connection (Redis): it would run before the commit, or for a change that was rolled back.
+
+  `tests/Feature/Billing/OrderEventDeliveryTest.php` checks this for the listeners of the order events; a new event of this kind gets the same check.
 - It is a fact in the past tense: `OrderPaidEvent`, not `GrantAccessEvent`.
 - Listeners and jobs are idempotent: a second run changes nothing. Slow ones are queued.
 - A job has explicit `tries`, `backoff` and `timeout`, and receives ids, not whole objects.

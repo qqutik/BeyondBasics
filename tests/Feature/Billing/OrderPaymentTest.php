@@ -174,12 +174,11 @@ it('logs a paid session that belongs to none of our orders', function () {
     $log->shouldHaveReceived('error')->once();
 });
 
-it('changes and announces nothing when processing fails, and a repeated delivery completes the order', function () {
-    Event::fake([OrderPaidEvent::class]);
+it('changes nothing when processing fails, and a repeated delivery completes the order', function () {
     $order = orderWithSession();
     $body = json_encode(stripeCheckoutEvent($order), JSON_THROW_ON_ERROR);
 
-    // The last write of the transaction: by now the order is updated and the event is waiting for the commit.
+    // The last write of the transaction: by now the order is updated and the event is dispatched.
     $attempts = 0;
     WebhookEvent::updated(static function () use (&$attempts): void {
         if (++$attempts === 1) {
@@ -194,5 +193,4 @@ it('changes and announces nothing when processing fails, and a repeated delivery
     postWebhook($body)->assertOk();
 
     expect($order->refresh()->status)->toBe(OrderStatusEnum::SUCCESS);
-    Event::assertDispatchedTimes(OrderPaidEvent::class, 1);
 });

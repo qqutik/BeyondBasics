@@ -257,10 +257,10 @@ it('queues the listener with growing delays, within the reservation time of the 
 
     $job = Queue::pushed(CallQueuedListener::class)->whereInstanceOf(CallQueuedListener::class)->sole();
     expect($job->class)->toBe($listener)
-        ->and($job->afterCommit)->toBeTrue()
+        ->and($job->afterCommit)->toBeFalse()
         ->and($job->tries)->toBe(5)
         ->and($job->backoff)->toBe([10, 60, 300, 900])
-        ->and($job->timeout)->toBeLessThan(config()->integer('queue.connections.database.retry_after'));
+        ->and($job->timeout)->toBeLessThan(config()->integer('queue.connections.transactional.retry_after'));
 })->with([
     'payment' => [GrantAccessListener::class, announcePayment(...)],
     'refund' => [RevokeAccessListener::class, announceRefund(...)],
