@@ -37,14 +37,35 @@ final readonly class CatalogService
      */
     public function findAll(CourseFilterDTO $filter): LengthAwarePaginator
     {
+        $page = Paginator::resolveCurrentPage();
         $key = sprintf(
             'catalog:v%d:list:%s:page:%d',
             $this->cacheVersion(),
             hash('xxh128', (string) json_encode($filter->toArray())),
-            Paginator::resolveCurrentPage(),
+            $page,
         );
 
-        return Cache::remember($key, Config::integer('catalog.cache.ttl'), fn (): LengthAwarePaginator => $this->repository->findPublished($filter));
+        // Plain rows, not the paginator of models: cache.serializable_classes does not let objects out of the cache.
+        ['total' => $total, 'rows' => $rows] = Cache::remember(
+            $key,
+            Config::integer('catalog.cache.ttl'),
+            function () use ($filter): array {
+                $courses = $this->repository->findPublished($filter);
+
+                return [
+                    'total' => $courses->total(),
+                    'rows' => array_map(static fn (Course $course): array => $course->getAttributes(), array_values($courses->items())),
+                ];
+            },
+        );
+
+        return (new LengthAwarePaginator(
+            Course::hydrate($rows),
+            $total,
+            $filter->perPage,
+            $page,
+            ['path' => Paginator::resolveCurrentPath()],
+        ))->withQueryString();
     }
 
     public function findOneBySlug(string $slug): ?Course

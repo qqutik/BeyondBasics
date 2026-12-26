@@ -17,6 +17,8 @@ use App\Modules\Catalog\Services\CourseService;
 use App\Modules\Catalog\Services\CourseStatusService;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 
 use function Pest\Laravel\getJson;
 
@@ -183,6 +185,24 @@ it('returns 404 for a course that is not published', function () {
 });
 
 describe('cache', function () {
+    it('gives the same page from a real cache store, without reading the courses again', function () {
+        // The array store of the tests keeps objects as they are, the real ones do not let them out.
+        Config::set('cache.default', 'database');
+        catalogCourse('first');
+        catalogCourse('second', attributes: ['level' => null, 'price' => 0]);
+        catalogCourse('third');
+        $url = '/api/courses?per_page=2&page=1';
+
+        $loaded = getJson($url)->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 3);
+        DB::enableQueryLog();
+        $cached = getJson($url)->assertOk();
+        $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+
+        expect($cached->json())->toBe($loaded->json())
+            ->and($queries)->toContain('cache')
+            ->and($queries)->not->toContain('from "courses"');
+    });
+
     it('serves the list from cache until it is flushed', function () {
         $course = catalogCourse('cached');
         expect(publicSlugs())->toBe(['cached']);
