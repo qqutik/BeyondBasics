@@ -16,6 +16,8 @@ use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
 use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Models\CourseVersion;
+use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
+use App\Modules\Enrollment\Models\Enrollment;
 use App\Modules\Identity\Enums\Role;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
@@ -377,4 +379,30 @@ function sellableCourse(array $attributes = [], CourseStatusEnum $status = Cours
     $course->save();
 
     return $course;
+}
+
+/**
+ * A saved free enrollment of a new student in a new course unless $attributes say otherwise.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function enrollment(array $attributes = [], bool $isRevoked = false): Enrollment
+{
+    $course = isset($attributes['course_id'])
+        ? Course::query()->where('id', $attributes['course_id'])->firstOrFail()
+        : sellableCourse(['price' => 0]);
+
+    $enrollment = new Enrollment(array_merge([
+        'user_id' => $attributes['user_id'] ?? User::factory()->create()->id,
+        'course_id' => $course->id,
+        'course_version_id' => $course->published_version_id,
+        'source' => EnrollmentSourceEnum::FREE,
+        'enrolled_at' => now(),
+    ], $attributes));
+
+    // revoked_at is not fillable: only a refund takes the access away.
+    $enrollment->revoked_at = $isRevoked ? now() : null;
+    $enrollment->save();
+
+    return $enrollment;
 }
