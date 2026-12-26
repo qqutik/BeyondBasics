@@ -166,7 +166,10 @@ it('does not let a record used by an order item be hard-deleted', function (stri
 ])->throws(QueryException::class, 'order_items_');
 
 it('keeps the billing tables reversible', function () {
-    Artisan::call('migrate:rollback', ['--path' => 'app/Modules/Billing/Database/Migrations']);
+    // enrollments point to order_items, so they have to go first.
+    $paths = ['app/Modules/Billing/Database/Migrations', 'app/Modules/Enrollment/Database/Migrations'];
+
+    Artisan::call('migrate:rollback', ['--path' => $paths]);
 
     expect(Schema::hasTable('orders'))->toBeFalse()
         ->and(Schema::hasTable('order_items'))->toBeFalse()
@@ -174,7 +177,7 @@ it('keeps the billing tables reversible', function () {
         ->and(Schema::hasTable('webhook_events'))->toBeFalse()
         ->and(Schema::hasTable('refunds'))->toBeFalse();
 
-    Artisan::call('migrate', ['--path' => 'app/Modules/Billing/Database/Migrations']);
+    Artisan::call('migrate', ['--path' => $paths]);
 
     expect(Schema::hasTable('orders'))->toBeTrue()
         ->and(Schema::hasTable('order_items'))->toBeTrue()

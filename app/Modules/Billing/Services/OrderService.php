@@ -19,6 +19,7 @@ use App\Modules\Billing\Repositories\OrderRepository;
 use App\Modules\Billing\Sdk\DTO\CheckoutSessionResponseDTO;
 use App\Modules\Catalog\Contracts\CourseDirectoryContract;
 use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
+use DateTimeImmutable;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -123,10 +124,11 @@ final readonly class OrderService
                 return false;
             }
 
-            $order->paid_at = now();
+            $paidAt = now();
+            $order->paid_at = $paidAt;
             $this->repository->updateStatus($order, OrderStatusEnum::SUCCESS);
 
-            event(new OrderPaidEvent($this->makeOrderPaidDTO($order)));
+            event(new OrderPaidEvent($this->makeOrderPaidDTO($order, $paidAt->toDateTimeImmutable())));
 
             return true;
         });
@@ -201,11 +203,12 @@ final readonly class OrderService
         $this->markAsPaid($order->id);
     }
 
-    private function makeOrderPaidDTO(Order $order): OrderPaidDTO
+    private function makeOrderPaidDTO(Order $order, DateTimeImmutable $paidAt): OrderPaidDTO
     {
         return new OrderPaidDTO(
             orderId: $order->id,
             userId: $order->user_id,
+            paidAt: $paidAt,
             items: array_values($order->items
                 ->map(static fn (OrderItem $item): OrderPaidItemDTO => $item->toPaidItemDTO($order->currency))
                 ->all()),

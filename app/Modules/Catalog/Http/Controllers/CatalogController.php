@@ -28,6 +28,6 @@ final readonly class CatalogController
 
         abort_if($course === null, 404);
 
-        return new CatalogCourseDetailResource($course);
+        return (new CatalogCourseDetailResource($course))->withStructure($this->service->getStructure($course));
     }
 }

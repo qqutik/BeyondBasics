@@ -45,15 +45,11 @@ final class CourseRepository
             ->withQueryString();
     }
 
-    /**
-     * A course on sale by slug, with its current sections and lessons (both relations are ordered by position).
-     */
     public function findPublishedBySlug(string $slug): ?Course
     {
         return Course::query()
             ->published()
             ->where('slug', $slug)
-            ->with('sections.lessons')
             ->first();
     }
 
@@ -63,12 +59,29 @@ final class CourseRepository
     }
 
     /**
+     * Also finds a deleted course.
+     */
+    public function findIdByUuid(string $uuid): ?int
+    {
+        return Course::withTrashed()->where('uuid', $uuid)->first(['id'])?->id;
+    }
+
+    /**
      * @param  list<int>  $ids
      * @return Collection<int, Course>
      */
     public function findManyByIds(array $ids): Collection
     {
         return Course::query()->whereKey($ids)->get();
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return Collection<int, Course>
+     */
+    public function findManyByIdsWithDeleted(array $ids): Collection
+    {
+        return Course::withTrashed()->whereKey($ids)->get();
     }
 
     public function slugExists(string $slug): bool

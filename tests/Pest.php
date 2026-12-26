@@ -16,12 +16,17 @@ use App\Modules\Catalog\DTO\Course\CourseDirectoryDTO;
 use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Models\CourseVersion;
+use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
+use App\Modules\Enrollment\Models\Enrollment;
+use App\Modules\Enrollment\Services\EnrollmentService;
 use App\Modules\Identity\Enums\Role;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
 use Illuminate\Concurrency\ProcessDriver;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -353,6 +358,20 @@ function sumOfParallelRuns(int $workers, Closure $task): int
 }
 
 /**
+ * The jobs go to the jobs table, like outside the tests, and wait there for a worker.
+ */
+function useRealTransactionalQueue(): void
+{
+    config(['queue.connections.transactional.driver' => 'database']);
+}
+
+function runWorker(): void
+{
+    // The usual worker of the default connection: it reads the same table and queue.
+    Artisan::call('queue:work', ['connection' => 'database', '--stop-when-empty' => true]);
+}
+
+/**
  * A saved course that is on sale.
  *
  * @param  array<string, mixed>  $attributes
@@ -377,4 +396,85 @@ function sellableCourse(array $attributes = [], CourseStatusEnum $status = Cours
     $course->save();
 
     return $course;
+}
+
+/**
+ * A saved free enrollment of a new student in a new course unless $attributes say otherwise.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function enrollment(array $attributes = [], bool $isRevoked = false): Enrollment
+{
+    $course = isset($attributes['course_id'])
+        ? Course::query()->where('id', $attributes['course_id'])->firstOrFail()
+        : sellableCourse(['price' => 0]);
+
+    $enrollment = new Enrollment(array_merge([
+        'user_id' => $attributes['user_id'] ?? User::factory()->create()->id,
+        'course_id' => $course->id,
+        'course_version_id' => $course->published_version_id,
+        'source' => EnrollmentSourceEnum::FREE,
+        'enrolled_at' => now(),
+    ], $attributes));
+
+    // revoked_at is not fillable: only a refund takes the access away.
+    $enrollment->revoked_at = $isRevoked ? now() : null;
+    $enrollment->save();
+
+    return $enrollment;
+}
+
+/**
+ * Publishes one more version of the course with a single section.
+ *
+ * @param  list<array<string, mixed>>  $lessons  what differs from a plain open text lesson
+ */
+function publishVersion(Course $course, array $lessons): CourseVersion
+{
+    $version = new CourseVersion(['course_id' => $course->id, 'published_at' => now(), 'snapshot' => [
+        'title' => $course->title,
+        'sections' => [['id' => 1, 'position' => 1, 'title' => 'Intro', 'lessons' => array_map(
+            static fn (array $lesson, int $index): array => [
+                'id' => $index + 1, 'position' => $index + 1, 'type' => 'text', 'title' => 'Lesson', 'body' => 'SECRET TEXT',
+                'media_id' => null, 'duration_sec' => 0, 'is_preview' => false, 'unlock_after_days' => null,
+                ...$lesson,
+            ],
+            $lessons,
+            array_keys($lessons),
+        )]],
+    ]]);
+    $version->version = $course->versions()->count() + 1;
+    $version->save();
+
+    $course->published_version_id = $version->id;
+    $course->save();
+
+    return $version;
+}
+
+/**
+ * A student enrolled at the given moment in a course with these lessons.
+ *
+ * @param  list<array<string, mixed>>  $lessons
+ * @return array{student: User, course: Course}
+ */
+function studentOfCourse(array $lessons, string $enrolledAt = '2026-12-01 10:00:00'): array
+{
+    $course = sellableCourse(['price' => 0]);
+    publishVersion($course, $lessons);
+    $student = User::factory()->create();
+    enrollment(['user_id' => $student->id, 'course_id' => $course->id, 'enrolled_at' => Carbon::parse($enrolledAt)]);
+
+    return ['student' => $student, 'course' => $course];
+}
+
+/**
+ * The student pays for the version of the course that is on sale now.
+ */
+function buyCourse(User $student, Course $course): void
+{
+    $order = billingOrder(['user_id' => $student->id], OrderStatusEnum::SUCCESS);
+    $item = billingOrderItem($order, ['course_id' => $course->id, 'course_version_id' => $course->published_version_id]);
+
+    app(EnrollmentService::class)->grant($student->id, $item->toPaidItemDTO($order->currency), now());
 }

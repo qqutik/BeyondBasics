@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\DTO;
 
 use BackedEnum;
+use DateTimeInterface;
 use Illuminate\Support\Str;
 use ReflectionObject;
 use ReflectionProperty;
@@ -12,7 +13,8 @@ use ReflectionProperty;
 /**
  * Base for all DTOs: toArray() returns every non-static property of the concrete DTO,
  * including private/protected ones, keyed in snake_case (accessToken => access_token).
- * Nested DTOs and arrays of DTOs are converted recursively; backed enums become their value.
+ * Nested DTOs and arrays of DTOs are converted recursively; backed enums become their value,
+ * dates become ISO 8601 strings.
  */
 abstract class BaseDTO
 {
@@ -44,6 +46,7 @@ abstract class BaseDTO
         return match (true) {
             $value instanceof self => $value->toArray(),
             $value instanceof BackedEnum => $value->value,
+            $value instanceof DateTimeInterface => $value->format(DateTimeInterface::ATOM),
             is_array($value) => array_map(self::normalize(...), $value),
             default => $value,
         };

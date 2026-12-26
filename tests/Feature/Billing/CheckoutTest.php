@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 use App\Modules\Billing\Enums\CheckoutSessionStatusEnum;
 use App\Modules\Billing\Enums\OrderStatusEnum;
+use App\Modules\Billing\Enums\RefundStatusEnum;
 use App\Modules\Billing\Events\OrderPaidEvent;
 use App\Modules\Billing\Exceptions\PaymentProviderException;
 use App\Modules\Billing\Models\Order;
 use App\Modules\Billing\Models\PaymentProviderLog;
+use App\Modules\Billing\Sdk\DTO\RefundResponseDTO;
 use App\Modules\Billing\Services\OrderService;
+use App\Modules\Billing\Services\RefundService;
 use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Modules\Catalog\Models\Course;
+use App\Modules\Enrollment\Models\Enrollment;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
 use Illuminate\Support\Facades\Event;
@@ -172,6 +176,70 @@ it('does not mind that someone else bought the course', function () {
     checkout(User::factory()->create(), [$course])->assertCreated();
 });
 
+it('refuses a course the buyer enrolled in while it was free', function () {
+    fakePaymentGateway();
+    $buyer = User::factory()->create();
+    $course = sellableCourse();
+    enrollment(['user_id' => $buyer->id, 'course_id' => $course->id]);
+
+    checkout($buyer, [sellableCourse(), $course])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['course_ids' => 'You already have access to one of these courses.']);
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+it('does not mind access to another course, access of someone else or access that was revoked', function () {
+    fakePaymentGateway();
+    $buyer = User::factory()->create();
+    $course = sellableCourse();
+    enrollment(['user_id' => $buyer->id]);
+    enrollment(['course_id' => $course->id]);
+    enrollment(['user_id' => $buyer->id, 'course_id' => $course->id], isRevoked: true);
+
+    checkout($buyer, [$course])->assertCreated();
+});
+
+it('refuses a paid course while its access is still waiting in the queue', function () {
+    useRealTransactionalQueue();
+    fakePaymentGateway();
+    $buyer = User::factory()->create();
+    $course = sellableCourse();
+    $order = billingOrder(['user_id' => $buyer->id]);
+    billingOrderItem($order, ['course_id' => $course->id, 'course_version_id' => $course->published_version_id]);
+    app(OrderService::class)->markAsPaid($order->id);
+
+    expect(Enrollment::query()->count())->toBe(0);
+    checkout($buyer, [$course])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['course_ids' => 'You have already bought one of these courses.']);
+});
+
+it('sells a refunded course again as soon as the queue has closed the access', function () {
+    useRealTransactionalQueue();
+    fakePaymentGateway();
+    $buyer = User::factory()->create();
+    $course = sellableCourse();
+    $order = billingOrder(['user_id' => $buyer->id]);
+    billingOrderItem($order, ['course_id' => $course->id, 'course_version_id' => $course->published_version_id]);
+    app(OrderService::class)->markAsPaid($order->id);
+    runWorker();
+    app(RefundService::class)->applyWebhook(new RefundResponseDTO(
+        id: 're_1',
+        status: RefundStatusEnum::SUCCEEDED,
+        httpStatus: null,
+        refundUuid: billingRefund($order)->uuid,
+    ));
+
+    checkout($buyer, [$course])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['course_ids' => 'You already have access to one of these courses.']);
+
+    runWorker();
+
+    checkout($buyer, [$course])->assertCreated();
+});
+
 it('refuses an unusable coupon', function () {
     fakePaymentGateway();
 
@@ -209,6 +277,7 @@ it('completes an order that a coupon made free without the provider', function (
         return $event->orderPaidDTO->toArray() === [
             'order_id' => $order->id,
             'user_id' => $order->user_id,
+            'paid_at' => $order->paid_at?->toAtomString(),
             'items' => [[
                 'order_item_id' => $item->id,
                 'course_id' => $course->id,

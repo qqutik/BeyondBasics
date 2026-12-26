@@ -9,6 +9,8 @@ use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Models\CourseVersion;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 
 function directory(): CourseDirectoryContract
 {
@@ -77,6 +79,16 @@ it('returns null for a missing or deleted course', function () {
         ->and(directory()->findOneById(999999))->toBeNull();
 });
 
+it('finds the id by uuid, also of a deleted course', function () {
+    ['course' => $course] = publishedCourseFixture('first');
+    ['course' => $deleted] = publishedCourseFixture('second');
+    $deleted->delete();
+
+    expect(directory()->findIdByUuid($course->uuid))->toBe($course->id)
+        ->and(directory()->findIdByUuid($deleted->uuid))->toBe($deleted->id)
+        ->and(directory()->findIdByUuid('00000000-0000-4000-8000-000000000000'))->toBeNull();
+});
+
 it('finds many courses keyed by id and skips missing ones', function () {
     ['course' => $first] = publishedCourseFixture('first');
     ['course' => $second] = publishedCourseFixture('second');
@@ -86,6 +98,19 @@ it('finds many courses keyed by id and skips missing ones', function () {
     expect(array_keys($found))->toEqualCanonicalizing([$first->id, $second->id])
         ->and($found[$first->id]->slug)->toBe('first')
         ->and(directory()->findMany([]))->toBe([]);
+});
+
+it('finds deleted courses too when asked for them', function () {
+    ['course' => $course] = publishedCourseFixture('first');
+    ['course' => $deleted] = publishedCourseFixture('second');
+    $deleted->delete();
+
+    $found = directory()->findManyWithDeleted([$course->id, $deleted->id, $deleted->id, 999999]);
+
+    expect(array_keys($found))->toEqualCanonicalizing([$course->id, $deleted->id])
+        ->and($found[$deleted->id]->slug)->toBe('second')
+        ->and(array_keys(directory()->findMany([$course->id, $deleted->id])))->toBe([$course->id])
+        ->and(directory()->findManyWithDeleted([]))->toBe([]);
 });
 
 it('returns the price in minor units with the currency', function () {
@@ -114,8 +139,7 @@ it('returns the published structure from the snapshot', function () {
     $setup = $structure?->findLesson(11);
 
     expect($setup?->type)->toBe(LessonTypeEnum::TEXT)
-        ->and($setup?->isUnlockedAfter(6))->toBeFalse()
-        ->and($setup?->isUnlockedAfter(7))->toBeTrue()
+        ->and($setup?->unlockAfterDays)->toBe(7)
         ->and($structure?->findLesson(10)?->isPreview)->toBeTrue();
 });
 
@@ -131,4 +155,53 @@ it('does not return a version of another course', function () {
     ['course' => $other] = publishedCourseFixture('other');
 
     expect(directory()->getPublishedStructure($other->id, $version->id))->toBeNull();
+});
+
+it('serves the structure from a real cache store, without the texts of the lessons', function () {
+    // The array store of the tests keeps objects as they are, the real ones do not let them out.
+    Config::set('cache.default', 'database');
+    ['course' => $course, 'version' => $version] = publishedCourseFixture();
+
+    $loaded = directory()->getPublishedStructure($course->id, $version->id);
+    DB::enableQueryLog();
+    $cached = directory()->getPublishedStructure($course->id, $version->id);
+    $queries = implode("\n", array_column(DB::getQueryLog(), 'query'));
+    $stored = DB::table('cache')->where('key', 'like', '%catalog:structure:%')->pluck('value')->implode('');
+
+    expect($cached)->toEqual($loaded)
+        ->and($cached?->publishedAt->getTimestamp())->toBe($version->published_at->getTimestamp())
+        ->and($queries)->toContain('cache')
+        ->and($queries)->not->toContain('course_versions')
+        ->and($stored)->toContain('Setup')
+        ->and($stored)->not->toContain('## Setup');
+});
+
+it('returns the lesson ids of several versions in one query, also of a deleted course', function () {
+    ['course' => $course, 'version' => $version] = publishedCourseFixture('first');
+    ['course' => $deleted, 'version' => $deletedVersion] = publishedCourseFixture('second');
+    $deleted->delete();
+    $nextVersion = publishVersion($course, [['id' => 12], ['id' => 20]]);
+    $emptyVersionId = (int) sellableCourse()->published_version_id;
+
+    DB::enableQueryLog();
+    $lessonIds = directory()->getLessonIds([$version->id, $deletedVersion->id, $nextVersion->id, $nextVersion->id, $emptyVersionId, 999999]);
+
+    expect(DB::getQueryLog())->toHaveCount(1)
+        ->and($lessonIds)->toEqual([
+            $version->id => [10, 11, 12],
+            $deletedVersion->id => [10, 11, 12],
+            $nextVersion->id => [12, 20],
+            $emptyVersionId => [],
+        ])
+        ->and(directory()->getLessonIds([]))->toBe([]);
+});
+
+it('returns the text of one lesson of the version', function () {
+    ['course' => $course, 'version' => $version] = publishedCourseFixture('owner');
+    ['course' => $other] = publishedCourseFixture('other');
+
+    expect(directory()->getLessonBody($course->id, $version->id, 11))->toBe('## Setup')
+        ->and(directory()->getLessonBody($course->id, $version->id, 10))->toBeNull()
+        ->and(directory()->getLessonBody($course->id, $version->id, 999))->toBeNull()
+        ->and(directory()->getLessonBody($other->id, $version->id, 11))->toBeNull();
 });
