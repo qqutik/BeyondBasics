@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Http\Controllers;
 
-use App\Modules\Billing\Http\Requests\OrderIndexRequest;
+use App\Modules\Billing\Http\Requests\Order\OrderIndexRequest;
 use App\Modules\Billing\Http\Resources\OrderResource;
 use App\Modules\Billing\Services\OrderService;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;

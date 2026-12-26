@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Http\Controllers;
 
-use App\Modules\Billing\Http\Requests\CheckoutRequest;
+use App\Modules\Billing\Http\Requests\Order\CheckoutRequest;
 use App\Modules\Billing\Http\Resources\CheckoutResource;
 use App\Modules\Billing\Services\CheckoutService;
 use Illuminate\Http\JsonResponse;

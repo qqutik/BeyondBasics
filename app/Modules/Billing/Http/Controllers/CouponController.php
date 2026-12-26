@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Http\Controllers;
 
-use App\Modules\Billing\Http\Requests\CouponIndexRequest;
-use App\Modules\Billing\Http\Requests\CouponRequest;
-use App\Modules\Billing\Http\Requests\CouponValidateRequest;
+use App\Modules\Billing\Http\Requests\Coupon\CouponIndexRequest;
+use App\Modules\Billing\Http\Requests\Coupon\CouponRequest;
+use App\Modules\Billing\Http\Requests\Coupon\CouponValidateRequest;
 use App\Modules\Billing\Http\Resources\CouponDiscountResource;
 use App\Modules\Billing\Http\Resources\CouponResource;
 use App\Modules\Billing\Models\Coupon;

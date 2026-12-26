@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Modules\Billing\Enums\PaymentProviderEnum;
-use App\Modules\Billing\Http\Requests\CheckoutRequest;
+use App\Modules\Billing\Http\Requests\Order\CheckoutRequest;
 use App\Modules\Identity\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;

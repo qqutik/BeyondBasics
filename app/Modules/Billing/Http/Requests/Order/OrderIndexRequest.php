@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Modules\Billing\Http\Requests;
+namespace App\Modules\Billing\Http\Requests\Order;
 
 use App\Modules\Billing\DTO\Order\OrderFilterDTO;
 use App\Modules\Billing\Enums\OrderStatusEnum;

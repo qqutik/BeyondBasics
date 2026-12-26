@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Modules\Billing\Http\Requests;
+namespace App\Modules\Billing\Http\Requests\Coupon;
 
 use App\Modules\Billing\DTO\Coupon\CouponValidateDTO;
 use Illuminate\Contracts\Validation\ValidationRule;

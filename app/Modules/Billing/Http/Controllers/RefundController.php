@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Http\Controllers;
 
-use App\Modules\Billing\Http\Requests\RefundRequest;
+use App\Modules\Billing\Http\Requests\Order\RefundRequest;
 use App\Modules\Billing\Http\Resources\RefundResource;
 use App\Modules\Billing\Services\RefundService;
 use Illuminate\Http\JsonResponse;
