@@ -209,6 +209,7 @@ it('completes an order that a coupon made free without the provider', function (
         return $event->orderPaidDTO->toArray() === [
             'order_id' => $order->id,
             'user_id' => $order->user_id,
+            'paid_at' => $order->paid_at?->toAtomString(),
             'items' => [[
                 'order_item_id' => $item->id,
                 'course_id' => $course->id,
