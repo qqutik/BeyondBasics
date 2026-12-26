@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Modules\Billing\DTO\Order\RefundDTO;
 use App\Modules\Billing\Enums\OrderStatusEnum;
+use App\Modules\Billing\Enums\RefundReasonEnum;
 use App\Modules\Billing\Enums\RefundStatusEnum;
 use App\Modules\Billing\Events\OrderRefundedEvent;
 use App\Modules\Billing\Models\Refund;
@@ -54,4 +55,20 @@ it('announces a refund once when several answers about it are applied at the sam
 
     expect($announced)->toBe(1)
         ->and($order->refresh()->status)->toBe(OrderStatusEnum::REFUNDED);
+});
+
+it('repeats the refund of a closed order once when several runs retry it at the same moment', function () {
+    $order = billingOrder(status: OrderStatusEnum::EXPIRED);
+    $order->payment_id = 'pi_1';
+    $order->save();
+    $failedId = billingRefund($order, ['reason' => RefundReasonEnum::CLOSED_ORDER], RefundStatusEnum::FAILED)->id;
+
+    $retried = sumOfParallelRuns(8, static function () use ($failedId): int {
+        app()->instance(StripeSdk::class, new FakePaymentGateway);
+
+        return (int) app(RefundService::class)->retryClosedOrder(Refund::query()->findOrFail($failedId));
+    });
+
+    expect($retried)->toBe(1)
+        ->and(Refund::query()->where('order_id', $order->id)->count())->toBe(2);
 });

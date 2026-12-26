@@ -8,8 +8,12 @@ use App\Modules\Billing\Enums\CheckoutSessionStatusEnum;
 use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Billing\Exceptions\PaymentProviderException;
 use App\Modules\Billing\Models\Order;
+use App\Modules\Billing\Models\Refund;
 use App\Modules\Billing\Repositories\OrderRepository;
+use App\Modules\Billing\Repositories\RefundRepository;
+use Closure;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\LazyCollection;
 use Throwable;
 
 /**
@@ -21,6 +25,8 @@ final readonly class PaymentReconciliationService
         private OrderRepository $orderRepository,
         private OrderService $orderService,
         private PaymentService $paymentService,
+        private RefundRepository $refundRepository,
+        private RefundService $refundService,
     ) {}
 
     /**
@@ -33,17 +39,68 @@ final readonly class PaymentReconciliationService
         $createdBefore = now()->subMinutes(
             Config::integer('billing.checkout.ttl_minutes') + Config::integer('billing.reconciliation.order_grace_minutes'),
         );
+
+        return $this->syncEach($this->orderRepository->findStalePending($createdBefore), $this->syncOrder(...));
+    }
+
+    /**
+     * Finishes the refunds the provider has accepted but whose result never reached us.
+     *
+     * @return int how many refunds were checked
+     */
+    public function syncAcceptedRefunds(): int
+    {
+        $checkedBefore = now()->subMinutes(Config::integer('billing.reconciliation.refund_stuck_minutes'));
+
+        return $this->syncEach($this->refundRepository->findAccepted($checkedBefore), function (Refund $refund): void {
+            // Marked first: a refund may stay pending for days, it is not asked about on every run.
+            $this->refundRepository->markAsAttempted($refund);
+            $this->refundService->sync($refund);
+        });
+    }
+
+    /**
+     * Repeats the refunds of closed orders that the provider refused: the buyer cannot ask for them.
+     *
+     * @return int how many new attempts were made
+     */
+    public function retryClosedOrderRefunds(): int
+    {
+        $failedRefunds = $this->refundRepository->findFailedOfClosedOrders(
+            now()->subHours(Config::integer('billing.refunds.closed_order_retry_hours')),
+            Config::integer('billing.refunds.closed_order_attempts'),
+        );
+        $retried = 0;
+
+        foreach ($failedRefunds as $refund) {
+            if ($this->refundService->retryClosedOrder($refund)) {
+                $retried++;
+            }
+        }
+
+        return $retried;
+    }
+
+    /**
+     * @template TRecord of Order|Refund
+     *
+     * @param  LazyCollection<int, TRecord>  $records
+     * @param  Closure(TRecord): void  $sync
+     * @return int how many records were checked
+     */
+    private function syncEach(LazyCollection $records, Closure $sync): int
+    {
         $checked = 0;
 
-        foreach ($this->orderRepository->findStalePending($createdBefore) as $order) {
+        foreach ($records as $record) {
             try {
-                $this->syncOrder($order);
+                $sync($record);
                 $checked++;
             } catch (Throwable $exception) {
-                // One broken order must not keep the others from being checked, the next run tries it again.
+                // One broken record must not keep the others from being checked, a later run tries it again.
                 report($exception);
 
-                // No response at all: every other order would only wait for the same timeout.
+                // No response at all: every other record would only wait for the same timeout.
                 if ($exception instanceof PaymentProviderException && $exception->httpStatus === null) {
                     break;
                 }

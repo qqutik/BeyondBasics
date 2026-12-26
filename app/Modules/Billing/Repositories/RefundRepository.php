@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Billing\Repositories;
 
+use App\Modules\Billing\Enums\RefundReasonEnum;
 use App\Modules\Billing\Enums\RefundStatusEnum;
 use App\Modules\Billing\Models\Refund;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\LazyCollection;
 
 /**
@@ -61,15 +63,57 @@ final readonly class RefundRepository
             ->lazyById(100);
     }
 
+    /**
+     * Refunds the provider has accepted but not finished, and that have not been checked since the given time, read in chunks.
+     *
+     * @return LazyCollection<int, Refund>
+     */
+    public function findAccepted(CarbonInterface $checkedBefore): LazyCollection
+    {
+        return Refund::query()
+            ->with('order')
+            ->where('status', RefundStatusEnum::PENDING)
+            ->whereNotNull('provider_refund_id')
+            ->where('updated_at', '<', $checkedBefore)
+            ->lazyById(100);
+    }
+
+    /**
+     * The last failed attempt to give back the payment of a closed order, while the order has attempts left, read in chunks.
+     *
+     * @return LazyCollection<int, Refund>
+     */
+    public function findFailedOfClosedOrders(CarbonInterface $failedBefore, int $maxAttempts): LazyCollection
+    {
+        return Refund::query()
+            ->where('reason', RefundReasonEnum::CLOSED_ORDER)
+            ->where('status', RefundStatusEnum::FAILED)
+            ->where('updated_at', '<', $failedBefore)
+            ->whereNotExists(Refund::query()
+                ->from('refunds as newer')
+                ->whereColumn('newer.order_id', 'refunds.order_id')
+                ->whereColumn('newer.id', '>', 'refunds.id'))
+            ->where(static fn (Builder $query) => $query
+                ->from('refunds as attempts')
+                ->selectRaw('count(*)')
+                ->whereColumn('attempts.order_id', 'refunds.order_id'), '<', $maxAttempts)
+            ->lazyById(100);
+    }
+
+    public function hasNewer(Refund $refund): bool
+    {
+        return Refund::query()->where('order_id', $refund->order_id)->where('id', '>', $refund->id)->exists();
+    }
+
     public function store(Refund $refund): void
     {
         $refund->save();
     }
 
     /**
-     * Until the provider has accepted a refund, updated_at is the time it was queued last.
+     * While a refund is pending, updated_at is the time it was queued or checked last.
      */
-    public function markAsQueued(Refund $refund): void
+    public function markAsAttempted(Refund $refund): void
     {
         $refund->touch();
     }

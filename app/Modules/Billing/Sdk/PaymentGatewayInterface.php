@@ -43,6 +43,11 @@ interface PaymentGatewayInterface
     public function createRefund(RefundRequestDTO $requestDTO): RefundResponseDTO;
 
     /**
+     * @throws PaymentProviderException
+     */
+    public function getRefund(string $providerRefundId): RefundResponseDTO;
+
+    /**
      * Name of the HTTP header that carries the webhook signature.
      */
     public function getWebhookSignatureHeader(): string;

@@ -145,6 +145,17 @@ it('creates a refund and translates its status', function (string $stripeStatus,
     ['canceled', RefundStatusEnum::FAILED],
 ]);
 
+it('reads a refund', function () {
+    $httpClient = new FakeStripeHttpClient(['id' => 're_1', 'object' => 'refund', 'status' => 'succeeded', 'metadata' => []]);
+
+    $responseDTO = stripeSdk($httpClient)->getRefund('re_1');
+
+    expect($responseDTO->id)->toBe('re_1')
+        ->and($responseDTO->status)->toBe(RefundStatusEnum::SUCCEEDED)
+        ->and($httpClient->method)->toBe('get')
+        ->and($httpClient->url)->toEndWith('/v1/refunds/re_1');
+});
+
 /**
  * The exception a failed call ends with.
  */

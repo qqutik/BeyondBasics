@@ -108,6 +108,11 @@ final readonly class StripeSdk implements PaymentGatewayInterface
         ], ['idempotency_key' => $requestDTO->refundUuid])));
     }
 
+    public function getRefund(string $providerRefundId): RefundResponseDTO
+    {
+        return $this->call(fn (): RefundResponseDTO => $this->toRefundDTO($this->client->refunds->retrieve($providerRefundId)));
+    }
+
     public function getWebhookSignatureHeader(): string
     {
         return 'Stripe-Signature';

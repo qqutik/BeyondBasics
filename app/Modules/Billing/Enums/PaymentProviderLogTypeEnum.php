@@ -13,4 +13,5 @@ enum PaymentProviderLogTypeEnum: string
     case CHECKOUT_GET = 'checkout_get';
     case CHECKOUT_EXPIRE = 'checkout_expire';
     case REFUND_CREATE = 'refund_create';
+    case REFUND_GET = 'refund_get';
 }

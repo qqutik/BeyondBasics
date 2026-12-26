@@ -25,6 +25,8 @@ final class ReconcilePaymentsCommand extends Command
     ): int {
         $this->info("Webhook events queued again: {$webhookService->requeueStuck()}");
         $this->info("Refunds queued again: {$refundService->requeueUnsent()}");
+        $this->info("Accepted refunds checked: {$reconciliationService->syncAcceptedRefunds()}");
+        $this->info("Refunds of closed orders repeated: {$reconciliationService->retryClosedOrderRefunds()}");
         $this->info("Unfinished orders checked: {$reconciliationService->syncStaleOrders()}");
 
         return self::SUCCESS;

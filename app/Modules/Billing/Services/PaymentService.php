@@ -85,6 +85,19 @@ final readonly class PaymentService
     }
 
     /**
+     * @throws PaymentProviderException
+     */
+    public function getRefund(Order $order, string $providerRefundId): RefundResponseDTO
+    {
+        return $this->call(
+            $order,
+            PaymentProviderLogTypeEnum::REFUND_GET,
+            static fn (PaymentGatewayInterface $gateway): RefundResponseDTO => $gateway->getRefund($providerRefundId),
+            externalId: $providerRefundId,
+        );
+    }
+
+    /**
      * Deletes the logs that are older than the retention period.
      *
      * @return int how many were deleted

@@ -92,9 +92,7 @@ final readonly class RefundService
             return;
         }
 
-        $refund = $this->store($order, null, $order->totalMoney(), RefundReasonEnum::CLOSED_ORDER);
-
-        ProcessRefundJob::dispatch($refund->id);
+        $this->storeForClosedOrder($order);
     }
 
     /**
@@ -153,6 +151,43 @@ final readonly class RefundService
     }
 
     /**
+     * Asks the provider how an accepted refund ended, in case its webhook was lost. Call it outside DB transactions.
+     *
+     * @throws PaymentProviderException
+     */
+    public function sync(Refund $refund): void
+    {
+        if ($refund->provider_refund_id === null) {
+            return;
+        }
+
+        $responseDTO = $this->paymentService->getRefund($refund->order, $refund->provider_refund_id);
+
+        $this->applyResult($refund->id, $responseDTO->status, $responseDTO->id);
+    }
+
+    /**
+     * Tries once more to give back the payment of a closed order. A new refund, because the provider
+     * answers a repeated key with the same refusal. The provider never returns more than was paid.
+     *
+     * @return bool false when another attempt has already been made
+     */
+    public function retryClosedOrder(Refund $failedRefund): bool
+    {
+        return DB::transaction(function () use ($failedRefund): bool {
+            $order = $this->orderRepository->findOneByIdForUpdate($failedRefund->order_id);
+
+            if ($this->repository->hasNewer($failedRefund)) {
+                return false;
+            }
+
+            $this->storeForClosedOrder($order);
+
+            return true;
+        });
+    }
+
+    /**
      * Queues again the refunds whose job was lost or has used up its attempts.
      *
      * @return int how many refunds were queued
@@ -163,7 +198,7 @@ final readonly class RefundService
         $queued = 0;
 
         foreach ($this->repository->findUnsent($queuedBefore) as $refund) {
-            $this->repository->markAsQueued($refund);
+            $this->repository->markAsAttempted($refund);
             ProcessRefundJob::dispatch($refund->id);
             $queued++;
         }
@@ -212,6 +247,13 @@ final readonly class RefundService
         }
 
         return $item;
+    }
+
+    private function storeForClosedOrder(Order $order): void
+    {
+        $refund = $this->store($order, null, $order->totalMoney(), RefundReasonEnum::CLOSED_ORDER);
+
+        ProcessRefundJob::dispatch($refund->id);
     }
 
     private function store(Order $order, ?OrderItem $item, Money $amount, RefundReasonEnum $reasonEnum): Refund

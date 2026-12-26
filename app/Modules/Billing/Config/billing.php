@@ -41,6 +41,11 @@ return [
         // How long an unanswered refund is repeated. Stripe forgets an idempotency key after 24 hours,
         // a later repeat could give the money back twice.
         'retry_hours' => 23,
+
+        // A payment for a closed order is given back without the buyer asking. When the provider refuses
+        // (for example, the balance is too low), a new attempt is made after a pause. Then a person has to do it.
+        'closed_order_attempts' => 5,
+        'closed_order_retry_hours' => 24,
     ],
 
     // billing:reconcile, the safety net for lost webhooks.
@@ -49,7 +54,7 @@ return [
         'order_grace_minutes' => 15,
         // Must be longer than all attempts of ProcessWebhookJob with their pauses (about 22 minutes).
         'webhook_stuck_minutes' => 30,
-        // The same for ProcessRefundJob.
+        // The same for ProcessRefundJob. Also how often an accepted but unfinished refund is checked.
         'refund_stuck_minutes' => 30,
     ],
 

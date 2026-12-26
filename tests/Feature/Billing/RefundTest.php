@@ -72,6 +72,31 @@ function refundedItemIds(): array
     return $ids;
 }
 
+/**
+ * A pending refund of a paid order that the provider has accepted.
+ */
+function acceptedRefund(string $providerRefundId = 're_1'): Refund
+{
+    $refund = billingRefund(paidOrder("pi_{$providerRefundId}"));
+    $refund->provider_refund_id = $providerRefundId;
+    $refund->save();
+
+    return $refund;
+}
+
+/**
+ * An expired order that was paid too late, with a refund the provider has refused.
+ */
+function closedOrderWithFailedRefund(): Order
+{
+    $order = billingOrder(status: OrderStatusEnum::EXPIRED);
+    $order->payment_id = 'pi_1';
+    $order->save();
+    billingRefund($order, ['reason' => RefundReasonEnum::CLOSED_ORDER], RefundStatusEnum::FAILED);
+
+    return $order;
+}
+
 it('requires a login', function () {
     postJson('/api/orders/'.paidOrder()->uuid.'/refund')->assertUnauthorized();
 });
@@ -348,4 +373,107 @@ it('does not repeat a refund after the provider has forgotten its key', function
     expect($gateway->refundRequests)->toBe([])
         ->and($refund->refresh()->status)->toBe(RefundStatusEnum::PENDING);
     $log->shouldHaveReceived('error')->once();
+});
+
+it('finishes an accepted refund with billing:reconcile when its webhook was lost', function (
+    RefundStatusEnum $answer,
+    OrderStatusEnum $orderStatus,
+    int $announced,
+) {
+    Event::fake([OrderRefundedEvent::class]);
+    $gateway = fakePaymentGateway();
+    $gateway->refundStatus = $answer;
+    $refund = acceptedRefund();
+
+    travel(31)->minutes();
+    Artisan::call('billing:reconcile');
+    Artisan::call('billing:reconcile');
+
+    expect($refund->refresh()->status)->toBe($answer)
+        ->and($refund->order->status)->toBe($orderStatus)
+        ->and($gateway->readRefunds)->toBe(['re_1'])
+        ->and($gateway->refundRequests)->toBe([])
+        ->and(PaymentProviderLog::query()->sole()->type)->toBe(PaymentProviderLogTypeEnum::REFUND_GET);
+    Event::assertDispatchedTimes(OrderRefundedEvent::class, $announced);
+})->with([
+    'succeeded' => [RefundStatusEnum::SUCCEEDED, OrderStatusEnum::REFUNDED, 1],
+    'failed' => [RefundStatusEnum::FAILED, OrderStatusEnum::SUCCESS, 0],
+    // Asked again later, not on every run.
+    'still pending' => [RefundStatusEnum::PENDING, OrderStatusEnum::SUCCESS, 0],
+]);
+
+it('does not ask about an accepted refund while its webhook may still come', function () {
+    $gateway = fakePaymentGateway();
+    acceptedRefund();
+
+    travel(29)->minutes();
+    Artisan::call('billing:reconcile');
+
+    expect($gateway->readRefunds)->toBe([]);
+});
+
+it('asks about the other refunds when the provider refuses one, and stops when it does not answer', function (
+    ?int $httpStatus,
+    int $asked,
+) {
+    Exceptions::fake([PaymentProviderException::class]);
+    $gateway = fakePaymentGateway();
+    acceptedRefund('re_1');
+    acceptedRefund('re_2');
+    $gateway->failure = new PaymentProviderException('No.', httpStatus: $httpStatus);
+
+    travel(31)->minutes();
+    Artisan::call('billing:reconcile');
+
+    expect($gateway->readRefunds)->toHaveCount($asked);
+    Exceptions::assertReportedCount($asked);
+})->with(['refused' => [400, 2], 'no answer' => [null, 1]]);
+
+it('gives back the payment of a closed order again a day after the provider refused, with a new key', function () {
+    $gateway = fakePaymentGateway();
+    $order = closedOrderWithFailedRefund();
+    $failed = Refund::query()->sole();
+
+    travel(23)->hours();
+    Artisan::call('billing:reconcile');
+    expect($gateway->refundRequests)->toBe([]);
+
+    travel(2)->hours();
+    Artisan::call('billing:reconcile');
+    travel(2)->days();
+    Artisan::call('billing:reconcile');
+
+    $refund = Refund::query()->whereKeyNot($failed->id)->sole();
+    expect($refund->status)->toBe(RefundStatusEnum::SUCCEEDED)
+        ->and($refund->reason)->toBe(RefundReasonEnum::CLOSED_ORDER)
+        ->and($refund->amount)->toBe(4498)
+        ->and(array_column($gateway->refundRequests, 'refundUuid'))->toBe([$refund->uuid])
+        ->and($refund->uuid)->not->toBe($failed->uuid)
+        ->and($failed->refresh()->status)->toBe(RefundStatusEnum::FAILED)
+        ->and($order->refresh()->status)->toBe(OrderStatusEnum::EXPIRED);
+});
+
+it('stops after five refused attempts to give back the payment of a closed order', function () {
+    // The attempts are counted here, the provider's answer is set by hand.
+    Queue::fake([ProcessRefundJob::class]);
+    fakePaymentGateway();
+    closedOrderWithFailedRefund();
+
+    for ($day = 0; $day < 7; $day++) {
+        travel(25)->hours();
+        Artisan::call('billing:reconcile');
+        Refund::query()->where('status', RefundStatusEnum::PENDING)->update(['status' => RefundStatusEnum::FAILED]);
+    }
+
+    expect(Refund::query()->count())->toBe(5);
+});
+
+it('does not repeat a failed refund the buyer asked for', function () {
+    $gateway = fakePaymentGateway();
+    billingRefund(paidOrder(), status: RefundStatusEnum::FAILED);
+
+    travel(25)->hours();
+    Artisan::call('billing:reconcile');
+
+    expect($gateway->refundRequests)->toBe([]);
 });
