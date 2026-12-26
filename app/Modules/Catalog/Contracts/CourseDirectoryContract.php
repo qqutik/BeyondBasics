@@ -20,6 +20,12 @@ interface CourseDirectoryContract
     public function findOneById(int $courseId): ?CourseDirectoryDTO;
 
     /**
+     * The id behind a public uuid, also of a deleted course: its students keep the access.
+     * Whether the course is on sale is a separate question: check findOneById()->isPublished().
+     */
+    public function findIdByUuid(string $uuid): ?int;
+
+    /**
      * Missing ids are skipped, no exception.
      *
      * @param  list<int>  $courseIds

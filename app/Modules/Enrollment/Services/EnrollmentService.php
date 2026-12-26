@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Enrollment\Services;
 
 use App\Modules\Billing\DTO\Order\OrderPaidItemDTO;
+use App\Modules\Catalog\Contracts\CourseDirectoryContract;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use App\Modules\Enrollment\Events\EnrollmentCreatedEvent;
 use App\Modules\Enrollment\Events\EnrollmentRevokedEvent;
@@ -14,6 +15,7 @@ use Closure;
 use DateTimeInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -24,7 +26,50 @@ final readonly class EnrollmentService
 {
     private const int MAX_ATTEMPTS = 3;
 
-    public function __construct(private EnrollmentRepository $repository) {}
+    public function __construct(
+        private EnrollmentRepository $repository,
+        private CourseDirectoryContract $courseDirectory,
+    ) {}
+
+    /**
+     * Enrolls the student in a free course. A student who already has access, bought or free, gets the enrollment
+     * they have, whatever has happened to the course since.
+     *
+     * @return Enrollment|null null when there is no such course or it is not published: the two look the same,
+     *                         so that drafts are not revealed
+     *
+     * @throws ValidationException when the course is paid or belongs to the user
+     */
+    public function enroll(int $userId, string $courseUuid): ?Enrollment
+    {
+        $courseId = $this->courseDirectory->findIdByUuid($courseUuid);
+
+        if ($courseId === null) {
+            return null;
+        }
+
+        $active = $this->repository->findOneActive($userId, $courseId);
+
+        if ($active !== null) {
+            return $active;
+        }
+
+        $courseDTO = $this->courseDirectory->findOneById($courseId);
+
+        if ($courseDTO === null || ! $courseDTO->isPublished() || $courseDTO->publishedVersionId === null) {
+            return null;
+        }
+
+        if (! $courseDTO->isFree()) {
+            throw ValidationException::withMessages(['course' => 'This course is paid, it needs a checkout.']);
+        }
+
+        if ($courseDTO->isOwnedBy($userId)) {
+            throw ValidationException::withMessages(['course' => 'This course is your own.']);
+        }
+
+        return $this->enrollForFree($userId, $courseId, $courseDTO->publishedVersionId);
+    }
 
     /**
      * Opens the course of a paid order item. Does nothing when the item is already known, also as a refunded one.
@@ -86,6 +131,31 @@ final readonly class EnrollmentService
         });
     }
 
+    private function enrollForFree(int $userId, int $courseId, int $courseVersionId): Enrollment
+    {
+        return $this->applyInTransaction(function () use ($userId, $courseId, $courseVersionId): Enrollment {
+            // A parallel request or a payment may have opened the course in the meantime.
+            $active = $this->repository->findOneActive($userId, $courseId);
+
+            if ($active !== null) {
+                return $active;
+            }
+
+            $enrollment = new Enrollment([
+                'user_id' => $userId,
+                'course_id' => $courseId,
+                'course_version_id' => $courseVersionId,
+                'source' => EnrollmentSourceEnum::FREE,
+                'enrolled_at' => now(),
+            ]);
+
+            $this->repository->store($enrollment);
+            event(new EnrollmentCreatedEvent($enrollment->id, $enrollment->user_id, $enrollment->course_id));
+
+            return $enrollment;
+        });
+    }
+
     private function close(Enrollment $enrollment): void
     {
         $this->repository->revoke($enrollment);
@@ -109,11 +179,14 @@ final readonly class EnrollmentService
      * indexes (one per order item, one active per course) stop the second one; by then the first has committed,
      * and a new attempt sees its row and decides again.
      *
-     * @param  Closure(): void  $apply
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $apply
+     * @return TResult
      */
-    private function applyInTransaction(Closure $apply): void
+    private function applyInTransaction(Closure $apply): mixed
     {
-        retry(
+        return retry(
             self::MAX_ATTEMPTS,
             static fn () => DB::transaction($apply),
             when: static fn (Throwable $exception): bool => $exception instanceof UniqueConstraintViolationException,

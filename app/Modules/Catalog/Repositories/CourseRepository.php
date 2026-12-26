@@ -63,6 +63,14 @@ final class CourseRepository
     }
 
     /**
+     * Also finds a deleted course.
+     */
+    public function findIdByUuid(string $uuid): ?int
+    {
+        return Course::withTrashed()->where('uuid', $uuid)->first(['id'])?->id;
+    }
+
+    /**
      * @param  list<int>  $ids
      * @return Collection<int, Course>
      */

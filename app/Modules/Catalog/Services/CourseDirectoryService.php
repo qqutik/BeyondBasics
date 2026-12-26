@@ -32,6 +32,11 @@ final readonly class CourseDirectoryService implements CourseDirectoryContract
         return $course !== null ? $this->toDTO($course) : null;
     }
 
+    public function findIdByUuid(string $uuid): ?int
+    {
+        return $this->courseRepository->findIdByUuid($uuid);
+    }
+
     public function findMany(array $courseIds): array
     {
         if ($courseIds === []) {

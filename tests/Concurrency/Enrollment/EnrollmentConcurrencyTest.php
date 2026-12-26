@@ -3,11 +3,14 @@
 declare(strict_types=1);
 
 use App\Modules\Billing\Enums\OrderStatusEnum;
+use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
+use App\Modules\Catalog\Models\Course;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use App\Modules\Enrollment\Events\EnrollmentCreatedEvent;
 use App\Modules\Enrollment\Events\EnrollmentRevokedEvent;
 use App\Modules\Enrollment\Models\Enrollment;
 use App\Modules\Enrollment\Services\EnrollmentService;
+use App\Modules\Identity\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
@@ -94,4 +97,58 @@ it('keeps the new purchase open when the refund of the previous one is handled a
     expect($revoked)->toBe(1)
         ->and(Enrollment::query()->count())->toBe(2)
         ->and(Enrollment::query()->whereNull('revoked_at')->sole()->order_item_id)->toBe($currentDTO->orderItemId);
+});
+
+it('enrolls once when a student sends several requests for a free course at the same moment', function () {
+    $courseUuid = sellableCourse(['price' => 0])->uuid;
+    $userId = User::factory()->create()->id;
+
+    $results = sumOfParallelRuns(8, static function () use ($userId, $courseUuid): int {
+        $created = 0;
+        Event::listen(EnrollmentCreatedEvent::class, static function () use (&$created): void {
+            $created++;
+        });
+
+        $enrollment = app(EnrollmentService::class)->enroll($userId, $courseUuid);
+
+        // 100 for every event, 1 for every request that got an enrollment.
+        return $created * 100 + ($enrollment !== null ? 1 : 0);
+    });
+
+    expect($results)->toBe(108)
+        ->and(Enrollment::query()->sole()->source)->toBe(EnrollmentSourceEnum::FREE);
+});
+
+it('keeps the purchase when a payment and a free enrollment come at the same moment', function () {
+    // The course became free after the student had paid for it.
+    $order = billingOrder(status: OrderStatusEnum::SUCCESS);
+    $item = billingOrderItem($order);
+    $itemDTO = $item->toPaidItemDTO($order->currency);
+    $userId = $order->user_id;
+
+    $course = Course::query()->whereKey($item->course_id)->sole();
+    $course->price = 0;
+    $course->status = CourseStatusEnum::PUBLISHED;
+    $course->published_version_id = $item->course_version_id;
+    $course->save();
+    $courseUuid = $course->uuid;
+
+    $finished = sumOfParallelRuns(8, static function () use ($userId, $itemDTO, $courseUuid): int {
+        $isPayment = DB::scalar("SELECT nextval('test_barrier') % 2") === 0;
+
+        if ($isPayment) {
+            app(EnrollmentService::class)->grant($userId, $itemDTO, now());
+
+            return 1;
+        }
+
+        return app(EnrollmentService::class)->enroll($userId, $courseUuid) !== null ? 1 : 0;
+    });
+
+    $enrollment = Enrollment::query()->sole();
+
+    expect($finished)->toBe(8)
+        ->and($enrollment->source)->toBe(EnrollmentSourceEnum::PURCHASE)
+        ->and($enrollment->order_item_id)->toBe($item->id)
+        ->and($enrollment->revoked_at)->toBeNull();
 });

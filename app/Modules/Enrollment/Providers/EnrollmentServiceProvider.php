@@ -8,13 +8,25 @@ use App\Modules\Billing\Events\OrderPaidEvent;
 use App\Modules\Billing\Events\OrderRefundedEvent;
 use App\Modules\Enrollment\Listeners\GrantAccessListener;
 use App\Modules\Enrollment\Listeners\RevokeAccessListener;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 final class EnrollmentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        RateLimiter::for('enroll', static fn (Request $request): Limit => Limit::perMinute(10)
+            ->by('enroll|'.(Auth::id() ?? $request->ip())));
+
+        Route::middleware('api')
+            ->prefix('api')
+            ->group(__DIR__.'/../Routes/api.php');
+
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 
         Event::listen(OrderPaidEvent::class, GrantAccessListener::class);

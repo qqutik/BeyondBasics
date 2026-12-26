@@ -77,6 +77,16 @@ it('returns null for a missing or deleted course', function () {
         ->and(directory()->findOneById(999999))->toBeNull();
 });
 
+it('finds the id by uuid, also of a deleted course', function () {
+    ['course' => $course] = publishedCourseFixture('first');
+    ['course' => $deleted] = publishedCourseFixture('second');
+    $deleted->delete();
+
+    expect(directory()->findIdByUuid($course->uuid))->toBe($course->id)
+        ->and(directory()->findIdByUuid($deleted->uuid))->toBe($deleted->id)
+        ->and(directory()->findIdByUuid('00000000-0000-4000-8000-000000000000'))->toBeNull();
+});
+
 it('finds many courses keyed by id and skips missing ones', function () {
     ['course' => $first] = publishedCourseFixture('first');
     ['course' => $second] = publishedCourseFixture('second');
