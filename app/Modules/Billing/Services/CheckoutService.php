@@ -130,6 +130,7 @@ final readonly class CheckoutService
             $courseDTOs[] = $courseDTO;
         }
 
+        $this->assertNotTooExpensive($courseDTOs);
         // Here, so a refused checkout does not cancel the previous order. Checked again in createOrder().
         $this->assertNotBought($userId, $courseIds);
 
@@ -175,12 +176,31 @@ final readonly class CheckoutService
                 throw $exception;
             }
 
+            // Nobody can pay in a session the provider does not know.
+            if ($exception->isNotFound()) {
+                return;
+            }
+
             // Refused: most likely the session is not open anymore. Being paid and being expired are not the same.
             match ($this->paymentService->getCheckout($order, $checkoutId)->status) {
                 CheckoutSessionStatusEnum::EXPIRED => null,
                 CheckoutSessionStatusEnum::COMPLETE => throw CheckoutConflictException::alreadyPaid(),
                 CheckoutSessionStatusEnum::OPEN => throw $exception,
             };
+        }
+    }
+
+    /**
+     * Before the prices are added up for the order: a larger sum fits neither the provider nor the columns of orders.
+     *
+     * @param  list<CourseDirectoryDTO>  $courseDTOs
+     */
+    private function assertNotTooExpensive(array $courseDTOs): void
+    {
+        $maximum = Config::integer('billing.checkout.max_subtotal');
+
+        if (array_sum(array_column($courseDTOs, 'price')) > $maximum) {
+            $this->refuse("The courses must cost at most {$courseDTOs[0]->currency->format($maximum)} together.");
         }
     }
 

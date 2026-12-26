@@ -67,6 +67,18 @@ it('expires an unpaid order whose webhook was lost and frees its coupon', functi
     'the session is still open' => CheckoutSessionStatusEnum::OPEN,
 ]);
 
+it('expires an order whose session the provider does not know', function () {
+    Exceptions::fake([PaymentProviderException::class]);
+    $gateway = fakePaymentGateway();
+    $gateway->unknownSessions = ['cs_1'];
+    $order = agedOrder();
+
+    reconcilePayments();
+
+    expect($order->refresh()->status)->toBe(OrderStatusEnum::EXPIRED);
+    Exceptions::assertNothingReported();
+});
+
 it('completes a paid order whose webhook was lost, once', function () {
     Event::fake([OrderPaidEvent::class]);
     $gateway = fakePaymentGateway();
@@ -143,7 +155,7 @@ it('checks the other orders when the provider refuses one, and stops when it doe
         ->and($second->refresh()->status)->toBe($expected);
     Exceptions::assertReportedCount(1);
 })->with([
-    'refused' => [404, OrderStatusEnum::EXPIRED],
+    'refused' => [400, OrderStatusEnum::EXPIRED],
     'no answer' => [null, OrderStatusEnum::PENDING],
 ]);
 

@@ -43,6 +43,14 @@ final class PaymentProviderException extends RuntimeException
     }
 
     /**
+     * The provider does not know the object: for example, the account or its keys were changed after it was created.
+     */
+    public function isNotFound(): bool
+    {
+        return $this->httpStatus === Response::HTTP_NOT_FOUND;
+    }
+
+    /**
      * @return array<string, int|string|null>
      */
     public function context(): array

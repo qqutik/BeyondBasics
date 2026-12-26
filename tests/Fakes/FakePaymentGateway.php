@@ -31,10 +31,16 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     /** @var array<string, Money> what the buyer paid, by session id */
     public array $payments = [];
 
+    /** @var list<string> ids of sessions the provider does not know */
+    public array $unknownSessions = [];
+
+    /** @var list<string> ids of the refunds that were read */
+    public array $readRefunds = [];
+
     /** @var list<RefundRequestDTO> */
     public array $refundRequests = [];
 
-    /** The answer to every new refund. */
+    /** The answer to every new refund and to every question about an old one. */
     public RefundStatusEnum $refundStatus = RefundStatusEnum::SUCCEEDED;
 
     /** The provider is down: every call fails with this. */
@@ -64,6 +70,7 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     public function getCheckout(string $checkoutId): CheckoutSessionResponseDTO
     {
         $this->failIfDown();
+        $this->failIfUnknown($checkoutId);
         $responseDTO = $this->respond($checkoutId);
 
         if ($this->whileReading !== null) {
@@ -76,8 +83,9 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     public function expireCheckout(string $checkoutId): CheckoutSessionResponseDTO
     {
         $this->failIfDown();
+        $this->failIfUnknown($checkoutId);
 
-        // Unknown here: created by another process of a concurrency test.
+        // Not in the list: created by another process of a concurrency test.
         if (($this->sessions[$checkoutId] ?? CheckoutSessionStatusEnum::OPEN) !== CheckoutSessionStatusEnum::OPEN) {
             throw new PaymentProviderException('Only an open session can be expired.', httpStatus: 400);
         }
@@ -98,6 +106,14 @@ final class FakePaymentGateway implements PaymentGatewayInterface
             200,
             $requestDTO->refundUuid,
         );
+    }
+
+    public function getRefund(string $providerRefundId): RefundResponseDTO
+    {
+        $this->readRefunds[] = $providerRefundId;
+        $this->failIfDown();
+
+        return new RefundResponseDTO($providerRefundId, $this->refundStatus, 200, refundUuid: null);
     }
 
     public function getWebhookSignatureHeader(): string
@@ -133,6 +149,13 @@ final class FakePaymentGateway implements PaymentGatewayInterface
     {
         if ($this->failure !== null) {
             throw $this->failure;
+        }
+    }
+
+    private function failIfUnknown(string $checkoutId): void
+    {
+        if (in_array($checkoutId, $this->unknownSessions, true)) {
+            throw new PaymentProviderException('No such session.', providerCode: 'resource_missing', httpStatus: 404);
         }
     }
 

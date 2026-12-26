@@ -62,7 +62,18 @@ final readonly class PaymentReconciliationService
             return;
         }
 
-        $sessionDTO = $this->paymentService->getCheckout($order, $order->checkout_id);
+        try {
+            $sessionDTO = $this->paymentService->getCheckout($order, $order->checkout_id);
+        } catch (PaymentProviderException $exception) {
+            if (! $exception->isNotFound()) {
+                throw $exception;
+            }
+
+            // Nobody can pay in a session the provider does not know.
+            $this->orderService->abandon($order->id, OrderStatusEnum::EXPIRED);
+
+            return;
+        }
 
         if ($sessionDTO->status === CheckoutSessionStatusEnum::OPEN) {
             // Closed first, otherwise the buyer could still pay for an expired order.

@@ -27,7 +27,10 @@ return [
             'EUR' => 50,
             'UAH' => 3000,
         ],
-        // Pages of the client app (identity.frontend_url) the provider sends the buyer back to.
+        // Largest order before the discount, in minor units of any currency: Stripe accepts at most eight digits.
+        'max_subtotal' => 99_999_999,
+
+        // Pages of the client app (app.frontend_url) the provider sends the buyer back to.
         'success_path' => '/orders/{uuid}?checkout=success',
         'cancel_path' => '/orders/{uuid}?checkout=canceled',
     ],

@@ -118,6 +118,14 @@ it('refuses courses that cannot be bought', function (Closure $courses, string $
         'the same currency',
     ],
     'below the provider minimum' => [fn (): array => [sellableCourse(['price' => 49])], 'at least $0.50'],
+    'above the provider maximum' => [
+        fn (): array => [sellableCourse(['price' => 99_999_999]), sellableCourse(['price' => 1])],
+        'at most $999999.99',
+    ],
+    'more than the database can store' => [
+        fn (): array => [sellableCourse(['price' => 2_000_000_000]), sellableCourse(['price' => 2_000_000_000])],
+        'at most $999999.99',
+    ],
 ]);
 
 it('refuses a course that does not exist', function () {
@@ -130,11 +138,11 @@ it('refuses a course that does not exist', function () {
         ->assertJsonValidationErrors(['course_ids' => 'is not available']);
 });
 
-it('accepts a total equal to the provider minimum', function () {
+it('accepts a total equal to a limit of the provider', function (int $price) {
     fakePaymentGateway();
 
-    checkout(User::factory()->create(), [sellableCourse(['price' => 50])])->assertCreated();
-});
+    checkout(User::factory()->create(), [sellableCourse(['price' => $price])])->assertCreated();
+})->with(['minimum' => 50, 'maximum' => 99_999_999]);
 
 it('refuses a course the buyer already has', function (OrderStatusEnum $status) {
     fakePaymentGateway();
@@ -268,6 +276,18 @@ it('replaces a previous order whose session has already expired', function () {
     checkout($buyer, [sellableCourse()])->assertCreated();
     $order = onlyOrderOf($buyer);
     $gateway->sessions["cs_{$order->uuid}"] = CheckoutSessionStatusEnum::EXPIRED;
+
+    checkout($buyer, [sellableCourse()])->assertCreated();
+
+    expect($order->refresh()->status)->toBe(OrderStatusEnum::CANCELED);
+});
+
+it('replaces a previous order whose session the provider does not know', function () {
+    $gateway = fakePaymentGateway();
+    $buyer = User::factory()->create();
+    checkout($buyer, [sellableCourse()])->assertCreated();
+    $order = onlyOrderOf($buyer);
+    $gateway->unknownSessions = ["cs_{$order->uuid}"];
 
     checkout($buyer, [sellableCourse()])->assertCreated();
 
