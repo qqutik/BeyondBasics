@@ -37,6 +37,31 @@ final class CourseVersionRepository
         return is_string($body) ? $body : null;
     }
 
+    /**
+     * Postgres picks the ids out of the snapshots: the texts of whole courses are not loaded for a list.
+     *
+     * @param  list<int>  $versionIds
+     * @return array<int, list<int>> keyed by version id
+     */
+    public function findLessonIds(array $versionIds): array
+    {
+        $versions = CourseVersion::query()
+            ->whereKey($versionIds)
+            ->select('id')
+            ->selectRaw("jsonb_path_query_array(snapshot, '$.sections[*].lessons[*].id') as lesson_ids")
+            ->withCasts(['lesson_ids' => 'array'])
+            ->get();
+
+        $lessonIds = [];
+
+        foreach ($versions as $version) {
+            $ids = $version->getAttribute('lesson_ids');
+            $lessonIds[$version->id] = array_values(array_filter(is_array($ids) ? $ids : [], is_int(...)));
+        }
+
+        return $lessonIds;
+    }
+
     private function getNextVersionNumber(Course $course): int
     {
         $max = $course->versions()->max('version');

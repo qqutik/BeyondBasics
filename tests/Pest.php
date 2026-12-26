@@ -18,6 +18,7 @@ use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Models\CourseVersion;
 use App\Modules\Enrollment\Enums\EnrollmentSourceEnum;
 use App\Modules\Enrollment\Models\Enrollment;
+use App\Modules\Enrollment\Services\EnrollmentService;
 use App\Modules\Identity\Enums\Role;
 use App\Modules\Identity\Models\User;
 use App\Shared\Enums\CurrencyEnum;
@@ -465,4 +466,15 @@ function studentOfCourse(array $lessons, string $enrolledAt = '2026-12-01 10:00:
     enrollment(['user_id' => $student->id, 'course_id' => $course->id, 'enrolled_at' => Carbon::parse($enrolledAt)]);
 
     return ['student' => $student, 'course' => $course];
+}
+
+/**
+ * The student pays for the version of the course that is on sale now.
+ */
+function buyCourse(User $student, Course $course): void
+{
+    $order = billingOrder(['user_id' => $student->id], OrderStatusEnum::SUCCESS);
+    $item = billingOrderItem($order, ['course_id' => $course->id, 'course_version_id' => $course->published_version_id]);
+
+    app(EnrollmentService::class)->grant($student->id, $item->toPaidItemDTO($order->currency), now());
 }

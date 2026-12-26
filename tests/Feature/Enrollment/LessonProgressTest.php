@@ -2,13 +2,11 @@
 
 declare(strict_types=1);
 
-use App\Modules\Billing\Enums\OrderStatusEnum;
 use App\Modules\Catalog\Models\Course;
 use App\Modules\Enrollment\Events\CourseCompletedEvent;
 use App\Modules\Enrollment\Events\LessonCompletedEvent;
 use App\Modules\Enrollment\Models\Enrollment;
 use App\Modules\Enrollment\Models\LessonProgress;
-use App\Modules\Enrollment\Services\EnrollmentService;
 use App\Modules\Identity\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -46,17 +44,6 @@ function watchLesson(User $student, Course $course, int $lessonId, int $watchedS
 function completeLesson(User $student, Course $course, int $lessonId): TestResponse
 {
     return postAsStudent($student, "{$course->uuid}/lessons/{$lessonId}/complete");
-}
-
-/**
- * The student pays for the version of the course that is on sale now.
- */
-function buyCourse(User $student, Course $course): void
-{
-    $order = billingOrder(['user_id' => $student->id], OrderStatusEnum::SUCCESS);
-    $item = billingOrderItem($order, ['course_id' => $course->id, 'course_version_id' => $course->published_version_id]);
-
-    app(EnrollmentService::class)->grant($student->id, $item->toPaidItemDTO($order->currency), now());
 }
 
 it('requires a login', function () {

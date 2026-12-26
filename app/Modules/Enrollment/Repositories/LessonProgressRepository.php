@@ -16,6 +16,38 @@ final readonly class LessonProgressRepository
     }
 
     /**
+     * @return array<int, LessonProgress> keyed by lesson id, only the lessons that were started
+     */
+    public function findAllByEnrollment(int $enrollmentId): array
+    {
+        return LessonProgress::query()
+            ->where('enrollment_id', $enrollmentId)
+            ->get()
+            ->keyBy(static fn (LessonProgress $progress): int => $progress->lesson_id)
+            ->all();
+    }
+
+    /**
+     * @param  list<int>  $enrollmentIds
+     * @return array<int, list<int>> ids of the completed lessons keyed by enrollment id, no key when there are none
+     */
+    public function findCompletedLessonIds(array $enrollmentIds): array
+    {
+        $completed = LessonProgress::query()
+            ->whereIn('enrollment_id', $enrollmentIds)
+            ->whereNotNull('completed_at')
+            ->get(['enrollment_id', 'lesson_id']);
+
+        $lessonIds = [];
+
+        foreach ($completed as $progress) {
+            $lessonIds[$progress->enrollment_id][] = $progress->lesson_id;
+        }
+
+        return $lessonIds;
+    }
+
+    /**
      * One atomic statement: a late or repeated report never takes the progress back.
      */
     public function saveWatched(int $enrollmentId, int $lessonId, int $watchedSec): LessonProgress

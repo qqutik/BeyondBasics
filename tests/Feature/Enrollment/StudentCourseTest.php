@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 use App\Modules\Catalog\Enums\Course\CourseStatusEnum;
 use App\Modules\Catalog\Enums\Lesson\LessonTypeEnum;
+use App\Modules\Catalog\Models\Course;
 use App\Modules\Catalog\Models\Lesson;
 use App\Modules\Catalog\Models\Section;
+use App\Modules\Enrollment\DTO\Lesson\WatchedLessonDTO;
+use App\Modules\Enrollment\Services\LessonProgressService;
 use App\Modules\Identity\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -26,6 +29,13 @@ function getAsStudent(User $student, string $path = ''): TestResponse
     app('auth')->forgetGuards();
 
     return getJson('/api/me/courses'.$path, $headers);
+}
+
+function finishLessons(User $student, Course $course, int ...$lessonIds): void
+{
+    foreach ($lessonIds as $lessonId) {
+        app(LessonProgressService::class)->complete($student->id, $course->uuid, $lessonId);
+    }
 }
 
 it('requires a login', function () {
@@ -64,7 +74,35 @@ describe('list', function () {
                 'course' => ['uuid' => $course->uuid, 'slug' => $course->slug, 'title' => 'Course on sale'],
                 'source' => 'free',
                 'enrolled_at' => '2026-12-01T10:00:00+00:00',
+                'progress_percent' => 0,
+                'completed_at' => null,
             ]]);
+    });
+
+    it('shows how much of each course is completed', function () {
+        travelTo('2026-12-02 10:00:00');
+        $student = User::factory()->create();
+        $enroll = static function (string $slug, int $lessonCount, int ...$finishedIds) use ($student): Course {
+            $course = sellableCourse(['price' => 0, 'slug' => $slug]);
+            publishVersion($course, array_fill(0, $lessonCount, []));
+            enrollment(['user_id' => $student->id, 'course_id' => $course->id]);
+            finishLessons($student, $course, ...$finishedIds);
+
+            return $course;
+        };
+        $untouched = $enroll('untouched', 2);
+        $started = $enroll('started', 3, 1, 3);
+        // Watched but not completed, so it does not count.
+        app(LessonProgressService::class)->saveWatched(new WatchedLessonDTO($student->id, $started->uuid, 2, 45));
+        $enroll('finished', 2, 1, 2);
+        $other = enrollment(['course_id' => $untouched->id]);
+        finishLessons(User::query()->findOrFail($other->user_id), $untouched, 1, 2);
+
+        getAsStudent($student)
+            ->assertOk()
+            ->assertJsonPath('data.*.course.slug', ['finished', 'started', 'untouched'])
+            ->assertJsonPath('data.*.progress_percent', [100, 66, 0])
+            ->assertJsonPath('data.*.completed_at', ['2026-12-02T10:00:00+00:00', null, null]);
     });
 
     it('keeps archived and deleted courses', function () {
@@ -97,7 +135,14 @@ describe('list', function () {
     it('takes the same number of queries for any number of courses', function () {
         $countQueries = static function (int $courses): int {
             $student = User::factory()->create();
-            array_map(static fn () => enrollment(['user_id' => $student->id]), range(1, $courses));
+
+            for ($i = 0; $i < $courses; $i++) {
+                $course = sellableCourse(['price' => 0]);
+                publishVersion($course, [[], []]);
+                enrollment(['user_id' => $student->id, 'course_id' => $course->id]);
+                finishLessons($student, $course, 1);
+            }
+
             DB::flushQueryLog();
             DB::enableQueryLog();
             getAsStudent($student)->assertOk()->assertJsonCount($courses, 'data');
@@ -125,13 +170,42 @@ describe('course page', function () {
                 'course' => ['uuid' => $course->uuid, 'slug' => $course->slug, 'title' => 'Course on sale'],
                 'source' => 'free',
                 'enrolled_at' => '2026-12-01T10:00:00+00:00',
+                'progress_percent' => 0,
+                'completed_at' => null,
                 'sections' => [['title' => 'Intro', 'position' => 1, 'lessons' => [
-                    ['id' => 1, 'title' => 'Welcome', 'type' => 'video', 'duration_sec' => 120, 'is_preview' => true, 'is_unlocked' => true, 'unlocks_at' => null],
-                    ['id' => 2, 'title' => 'Setup', 'type' => 'text', 'duration_sec' => 0, 'is_preview' => false, 'is_unlocked' => true, 'unlocks_at' => null],
-                    ['id' => 3, 'title' => 'Opened later', 'type' => 'text', 'duration_sec' => 0, 'is_preview' => false, 'is_unlocked' => true, 'unlocks_at' => '2026-12-03T10:00:00+00:00'],
-                    ['id' => 4, 'title' => 'Still closed', 'type' => 'quiz', 'duration_sec' => 0, 'is_preview' => false, 'is_unlocked' => false, 'unlocks_at' => '2026-12-08T10:00:00+00:00'],
+                    ['id' => 1, 'title' => 'Welcome', 'type' => 'video', 'duration_sec' => 120, 'is_preview' => true, 'is_unlocked' => true, 'unlocks_at' => null, 'watched_sec' => 0, 'completed_at' => null],
+                    ['id' => 2, 'title' => 'Setup', 'type' => 'text', 'duration_sec' => 0, 'is_preview' => false, 'is_unlocked' => true, 'unlocks_at' => null, 'watched_sec' => 0, 'completed_at' => null],
+                    ['id' => 3, 'title' => 'Opened later', 'type' => 'text', 'duration_sec' => 0, 'is_preview' => false, 'is_unlocked' => true, 'unlocks_at' => '2026-12-03T10:00:00+00:00', 'watched_sec' => 0, 'completed_at' => null],
+                    ['id' => 4, 'title' => 'Still closed', 'type' => 'quiz', 'duration_sec' => 0, 'is_preview' => false, 'is_unlocked' => false, 'unlocks_at' => '2026-12-08T10:00:00+00:00', 'watched_sec' => 0, 'completed_at' => null],
                 ]]],
             ]]);
+    });
+
+    it('shows the progress of the course and of each lesson', function () {
+        ['student' => $student, 'course' => $course] = studentOfCourse([
+            ['type' => 'video', 'duration_sec' => 300],
+            ['type' => 'video', 'duration_sec' => 100],
+            [],
+        ]);
+        $lessonProgressService = app(LessonProgressService::class);
+        travelTo('2026-12-02 10:00:00');
+        $lessonProgressService->saveWatched(new WatchedLessonDTO($student->id, $course->uuid, 1, 45));
+        $lessonProgressService->saveWatched(new WatchedLessonDTO($student->id, $course->uuid, 2, 95));
+
+        getAsStudent($student, "/{$course->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.progress_percent', 33)
+            ->assertJsonPath('data.completed_at', null)
+            ->assertJsonPath('data.sections.0.lessons.*.watched_sec', [45, 95, 0])
+            ->assertJsonPath('data.sections.0.lessons.*.completed_at', [null, '2026-12-02T10:00:00+00:00', null]);
+
+        travelTo('2026-12-03 10:00:00');
+        finishLessons($student, $course, 1, 3);
+
+        getAsStudent($student, "/{$course->uuid}")
+            ->assertOk()
+            ->assertJsonPath('data.progress_percent', 100)
+            ->assertJsonPath('data.completed_at', '2026-12-03T10:00:00+00:00');
     });
 
     it('answers 404 without an open enrollment, the same as for an unknown course', function () {
@@ -222,6 +296,24 @@ it('keeps the lessons as they were when the student enrolled', function () {
 
     getAsStudent($student, "/{$course->uuid}")->assertOk()->assertJsonPath('data.sections.0.lessons.*.title', ['Original']);
     getAsStudent($student, "/{$course->uuid}/lessons/{$lesson->id}")->assertOk()->assertJsonPath('data.body', 'Original text');
+});
+
+it('counts the progress over the lessons of the new version after a free enrollment became a purchase', function () {
+    ['student' => $student, 'course' => $course] = studentOfCourse([['id' => 1], ['id' => 2], ['id' => 3]]);
+    travelTo('2026-12-02 10:00:00');
+    finishLessons($student, $course, 1, 2, 3);
+    publishVersion($course, [['id' => 3], ['id' => 4]]);
+    travelTo('2026-12-03 10:00:00');
+    buyCourse($student, $course);
+
+    getAsStudent($student)
+        ->assertOk()
+        ->assertJsonPath('data.0.progress_percent', 50)
+        ->assertJsonPath('data.0.completed_at', '2026-12-02T10:00:00+00:00');
+    getAsStudent($student, "/{$course->uuid}")
+        ->assertOk()
+        ->assertJsonPath('data.progress_percent', 50)
+        ->assertJsonPath('data.completed_at', '2026-12-02T10:00:00+00:00');
 });
 
 it('keeps an archived or deleted course readable', function (bool $isDeleted) {

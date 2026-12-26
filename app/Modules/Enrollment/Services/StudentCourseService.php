@@ -12,7 +12,9 @@ use App\Modules\Enrollment\DTO\Enrollment\EnrollmentFilterDTO;
 use App\Modules\Enrollment\DTO\Lesson\StudentLessonDTO;
 use App\Modules\Enrollment\Exceptions\LessonLockedException;
 use App\Modules\Enrollment\Models\Enrollment;
+use App\Modules\Enrollment\Models\LessonProgress;
 use App\Modules\Enrollment\Repositories\EnrollmentRepository;
+use App\Modules\Enrollment\Repositories\LessonProgressRepository;
 use Illuminate\Pagination\LengthAwarePaginator;
 use LogicException;
 
@@ -24,6 +26,7 @@ final readonly class StudentCourseService
 {
     public function __construct(
         private EnrollmentRepository $enrollmentRepository,
+        private LessonProgressRepository $lessonProgressRepository,
         private CourseDirectoryContract $courseDirectoryContract,
     ) {}
 
@@ -60,6 +63,50 @@ final readonly class StudentCourseService
     {
         return $this->courseDirectoryContract->getPublishedStructure($enrollment->course_id, $enrollment->course_version_id)
             ?? throw new LogicException("Enrollment {$enrollment->id} has a version of another course.");
+    }
+
+    /**
+     * How much of each course is completed, for a list: one query per module for any number of courses.
+     *
+     * @param  list<Enrollment>  $enrollments
+     * @return array<int, int> percent keyed by enrollment id
+     */
+    public function getProgressPercents(array $enrollments): array
+    {
+        $lessonIds = $this->courseDirectoryContract->getLessonIds(
+            array_map(static fn (Enrollment $enrollment): int => $enrollment->course_version_id, $enrollments),
+        );
+        $completedLessonIds = $this->lessonProgressRepository->findCompletedLessonIds(
+            array_map(static fn (Enrollment $enrollment): int => $enrollment->id, $enrollments),
+        );
+        $percents = [];
+
+        foreach ($enrollments as $enrollment) {
+            $percents[$enrollment->id] = $this->calculatePercent(
+                $lessonIds[$enrollment->course_version_id] ?? [],
+                $completedLessonIds[$enrollment->id] ?? [],
+            );
+        }
+
+        return $percents;
+    }
+
+    /**
+     * @param  array<int, LessonProgress>  $lessonProgress  see getLessonProgress()
+     */
+    public function getProgressPercent(CourseStructureDTO $structureDTO, array $lessonProgress): int
+    {
+        $completed = array_filter($lessonProgress, static fn (LessonProgress $progress): bool => $progress->completed_at !== null);
+
+        return $this->calculatePercent($structureDTO->lessonIds(), array_keys($completed));
+    }
+
+    /**
+     * @return array<int, LessonProgress> keyed by lesson id, only the lessons that were started
+     */
+    public function getLessonProgress(Enrollment $enrollment): array
+    {
+        return $this->lessonProgressRepository->findAllByEnrollment($enrollment->id);
     }
 
     /**
@@ -107,5 +154,19 @@ final readonly class StudentCourseService
         }
 
         return $lessonDTO;
+    }
+
+    /**
+     * Only the lessons of the current version count: a free enrollment that became a purchase may have changed it.
+     * Rounded down, so 100 always means every lesson.
+     *
+     * @param  list<int>  $lessonIds
+     * @param  list<int>  $completedLessonIds
+     */
+    private function calculatePercent(array $lessonIds, array $completedLessonIds): int
+    {
+        return $lessonIds !== []
+            ? intdiv(count(array_intersect($lessonIds, $completedLessonIds)) * 100, count($lessonIds))
+            : 0;
     }
 }

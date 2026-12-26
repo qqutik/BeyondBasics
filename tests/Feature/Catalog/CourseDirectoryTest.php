@@ -176,6 +176,26 @@ it('serves the structure from a real cache store, without the texts of the lesso
         ->and($stored)->not->toContain('## Setup');
 });
 
+it('returns the lesson ids of several versions in one query, also of a deleted course', function () {
+    ['course' => $course, 'version' => $version] = publishedCourseFixture('first');
+    ['course' => $deleted, 'version' => $deletedVersion] = publishedCourseFixture('second');
+    $deleted->delete();
+    $nextVersion = publishVersion($course, [['id' => 12], ['id' => 20]]);
+    $emptyVersionId = (int) sellableCourse()->published_version_id;
+
+    DB::enableQueryLog();
+    $lessonIds = directory()->getLessonIds([$version->id, $deletedVersion->id, $nextVersion->id, $nextVersion->id, $emptyVersionId, 999999]);
+
+    expect(DB::getQueryLog())->toHaveCount(1)
+        ->and($lessonIds)->toEqual([
+            $version->id => [10, 11, 12],
+            $deletedVersion->id => [10, 11, 12],
+            $nextVersion->id => [12, 20],
+            $emptyVersionId => [],
+        ])
+        ->and(directory()->getLessonIds([]))->toBe([]);
+});
+
 it('returns the text of one lesson of the version', function () {
     ['course' => $course, 'version' => $version] = publishedCourseFixture('owner');
     ['course' => $other] = publishedCourseFixture('other');

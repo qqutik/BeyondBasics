@@ -76,6 +76,13 @@ final readonly class CourseDirectoryService implements CourseDirectoryContract
         return $structure !== null ? CourseStructureDTO::fromSnapshot($structure) : null;
     }
 
+    public function getLessonIds(array $versionIds): array
+    {
+        return $versionIds !== []
+            ? $this->courseVersionRepository->findLessonIds(array_values(array_unique($versionIds)))
+            : [];
+    }
+
     public function getLessonBody(int $courseId, int $versionId, int $lessonId): ?string
     {
         return $this->courseVersionRepository->findLessonBody($courseId, $versionId, $lessonId);

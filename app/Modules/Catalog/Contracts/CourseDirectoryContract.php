@@ -56,6 +56,15 @@ interface CourseDirectoryContract
     public function getPublishedStructure(int $courseId, int $versionId): ?CourseStructureDTO;
 
     /**
+     * The lessons of several published versions in one query, for lists: see getPublishedStructure() for one course.
+     * Works for deleted courses too. Missing versions are skipped, no exception.
+     *
+     * @param  list<int>  $versionIds
+     * @return array<int, list<int>> lesson ids keyed by version id
+     */
+    public function getLessonIds(array $versionIds): array;
+
+    /**
      * The text of one lesson of a published version. Whether the student may read it is up to the caller.
      * null when the lesson has no text, or there is no such lesson in the version, or no such version of the course.
      */

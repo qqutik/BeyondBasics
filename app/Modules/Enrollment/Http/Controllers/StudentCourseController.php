@@ -22,11 +22,14 @@ final readonly class StudentCourseController
     public function index(EnrollmentIndexRequest $request): AnonymousResourceCollection
     {
         $enrollments = $this->service->findAll($this->getUserId(), $request->toDTO());
-        $courseDTOs = $this->service->getCourses(array_values($enrollments->items()));
+        $items = array_values($enrollments->items());
+        $courseDTOs = $this->service->getCourses($items);
+        $percents = $this->service->getProgressPercents($items);
 
         return StudentCourseResource::collection($enrollments->through(
             static fn (Enrollment $enrollment): StudentCourseResource => (new StudentCourseResource($enrollment))
-                ->withCourse($courseDTOs[$enrollment->course_id] ?? null),
+                ->withCourse($courseDTOs[$enrollment->course_id] ?? null)
+                ->withProgressPercent($percents[$enrollment->id] ?? 0),
         ));
     }
 
@@ -36,9 +39,13 @@ final readonly class StudentCourseController
 
         abort_if($enrollment === null, 404);
 
+        $structureDTO = $this->service->getStructure($enrollment);
+        $lessonProgress = $this->service->getLessonProgress($enrollment);
+
         return (new StudentCourseResource($enrollment))
             ->withCourse($this->service->getCourses([$enrollment])[$enrollment->course_id] ?? null)
-            ->withStructure($this->service->getStructure($enrollment));
+            ->withProgressPercent($this->service->getProgressPercent($structureDTO, $lessonProgress))
+            ->withStructure($structureDTO, $lessonProgress);
     }
 
     public function showLesson(string $uuid, int $lessonId): StudentLessonResource
